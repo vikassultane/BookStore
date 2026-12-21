@@ -1,0 +1,40 @@
+.admin{max-width:1040px;margin:38px auto 65px}
+.admin.login{max-width:430px;margin:9vh auto 0;border:1px solid var(--line);padding:32px;background:var(--panel);border-radius:20px;box-shadow:var(--shadow)}
+.admin.login>svg{width:34px;height:34px;color:var(--green);margin-bottom:18px}
+.admin p,.editor p{color:var(--faint);line-height:1.6;margin:12px 0 18px;font-size:15px}
+.login .primary,.editor .primary{margin-top:22px;width:100%}
+.admin-bar,.entry,.tabs,.check,.warning,.success{display:flex;align-items:center;gap:14px}
+.admin-bar{justify-content:space-between;flex-wrap:wrap;margin:20px 0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:28px}
+.stats>div{border-radius:14px;border:1px solid var(--line);padding:22px;background:var(--panel)}
+.stats strong{display:block;font-size:28px;font-family:var(--serif);color:var(--green);margin:7px 0}
+.stats span{font-weight:600;font-size:15px}
+.tabs{gap:19px}
+.tabs button{padding:10px 0;border-bottom:2px solid transparent;font-size:15px}
+.tabs button[aria-pressed=true]{border-color:var(--green);color:var(--green);font-weight:700}
+.admin small{color:var(--faint);line-height:1.5}
+.entry{padding:13px 0;border-top:1px solid var(--line)}
+.entry .cover{width:48px;flex-shrink:0;border-radius:5px}
+.entry .title-cover{font-size:5px}
+.item-title{flex:1;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+.danger,.warning{color:var(--danger)}
+.admin .primary.remove{background:#a7372a}
+.box-input{max-width:280px}
+.editor{width:min(94vw,700px)}
+.editor form a{color:var(--green);font-weight:600;text-decoration:underline}
+.pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}
+.check{align-items:start;font-size:14px;line-height:1.5;margin-top:18px;gap:10px}
+.check input{width:17px;height:17px;margin:1px 0;flex-shrink:0;accent-color:var(--greenBtn)}
+.warning,.success{font-size:14px;margin:14px 0;overflow-wrap:anywhere}
+.success{color:var(--green)}
+.cat-form{margin-bottom:20px}
+@media(max-width:700px){
+ .stats,.pairs{grid-template-columns:1fr;gap:0}
+ .stats>div{padding:14px;margin-bottom:7px}
+ .stats strong{display:inline-block;float:right;font-size:19px}
+ .stats small{display:block}
+ .admin .box-input{max-width:100%}.entry{gap:7px}
+ .entry small{font-size:12px}.entry>small{max-width:67px}.item-title{font-size:14px}
+ .admin .icon{width:34px}
+ .admin .actions{gap:8px}.admin .secondary,.admin .primary{font-size:13px;gap:6px;padding:0 12px}
+}

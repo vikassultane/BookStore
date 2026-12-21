@@ -1,0 +1,8 @@
+node_modules
+dist
+.env*
+.dev.vars*
+.local/
+public/books/
+*.log
+.DS_Store

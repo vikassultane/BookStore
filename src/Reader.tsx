@@ -1,0 +1,93 @@
+import {useEffect,useRef,useState} from 'react'
+import {ChevronLeft,ChevronRight,ExternalLink,Minus,Plus,X} from 'lucide-react'
+import {driveUrl,pdfUrl,type Book} from './model'
+import {DownloadBook, Modal, Save, useLocal} from './common'
+import type {PDFDocumentProxy} from 'pdfjs-dist'
+import './reader.css'
+
+export default function Reader({book,saved,toggle,close}:{book:Book;saved:boolean;toggle:()=>void;close:()=>void}){
+  return <Modal label={'Reading '+book.title} kind="reader" close={close}>
+    <div className="reader-top">
+      <button className="icon" aria-label="Close reader" onClick={close}><X/></button>
+      <div className="reader-name"><b>{book.title}</b><small>{book.author}</small></div>
+      <Save saved={saved} toggle={toggle}/>
+      {book.drive&&<a href={driveUrl(book,'view')} className="icon" target="_blank" rel="noreferrer" title="Open in Drive" aria-label="Open in Drive"><ExternalLink/></a>}
+      <DownloadBook book={book} compact/>
+    </div>
+    {book.drive?<iframe title={book.title} src={driveUrl(book,'preview')} allowFullScreen/>:<PdfReader book={book}/>}
+  </Modal>
+}
+function PdfReader({book}:{book:Book}){
+  const [pdf,setPdf]=useState<PDFDocumentProxy|null>(null)
+  const [page,setPage]=useLocal('page:'+book.id,1)
+  const [zoom,setZoom]=useState(1)
+  const [size,setSize]=useState(0)
+  const [error,setError]=useState(false)
+  const [text,setText]=useState('')
+  const canvas=useRef<HTMLCanvasElement>(null)
+  const viewer=useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    let disposed=false,dispose=()=>{}
+    async function load(){
+      const [module,{default:worker}]=await Promise.all([import('pdfjs-dist'),import('pdfjs-dist/build/pdf.worker.min.mjs?url')])
+      if(disposed)return
+      module.GlobalWorkerOptions.workerSrc=worker
+      const job=module.getDocument({url:pdfUrl(book)})
+      dispose=()=>{void job.destroy()}
+      const doc=await job.promise
+      if(!disposed){setPage(n=>Math.min(doc.numPages,Math.max(1,n)));setPdf(doc)}
+    }
+    load().catch(()=>{if(!disposed)setError(true)})
+    const observer=new ResizeObserver(([entry])=>setSize(Math.min(entry.contentRect.width,Math.max(435,entry.contentRect.height/1.495))))
+    observer.observe(viewer.current!)
+    return ()=>{observer.disconnect();disposed=true;dispose()}
+  },[book])
+  useEffect(()=>{
+    if(!pdf||!size)return
+    let disposed=false,cancel=()=>{}
+    async function show(doc:PDFDocumentProxy){
+      const p=await doc.getPage(page)
+      if(disposed||!canvas.current)return
+      const width=size*zoom, scale=width*Math.min(devicePixelRatio||1,2)/p.getViewport({scale:1}).width
+      const viewport=p.getViewport({scale}),el=canvas.current
+      el.width=Math.round(viewport.width)
+      el.height=Math.round(viewport.height)
+      el.style.width=width+'px'
+      const render=p.render({canvas:el,viewport})
+      cancel=()=>render.cancel()
+      await render.promise
+      if(disposed)return
+      viewer.current?.scrollTo(0,0)
+      const content=await p.getTextContent()
+      if(!disposed)setText(content.items.map(t=>'str' in t?t.str:'').join(' '))
+    }
+    show(pdf).catch(()=>{if(!disposed)setError(true)})
+    return ()=>{disposed=true;cancel()}
+  },[pdf,page,zoom,size])
+  useEffect(()=>{
+    function key(e:KeyboardEvent){
+      if(e.target instanceof HTMLInputElement||!pdf)return
+      if(e.key==='ArrowLeft')setPage(p=>Math.max(1,p-1))
+      if(e.key==='ArrowRight')setPage(p=>Math.min(pdf.numPages,p+1))
+    }
+    addEventListener('keydown',key)
+    return ()=>removeEventListener('keydown',key)
+  },[pdf])
+  return <>
+    <div className="viewer" ref={viewer}>
+      {error?<div className="empty">Couldn’t render this page. <a className="primary" href={pdfUrl(book)} target="_blank" rel="noreferrer">Open PDF</a></div>:
+       !pdf?<div className="loading">Opening book…</div>:<canvas ref={canvas} aria-label={text}/>}
+    </div>
+    {pdf&&!error&&<div className="reader-controls">
+      <button className="icon" aria-label="Previous page" disabled={page<=1} onClick={()=>setPage(page-1)}><ChevronLeft/></button>
+      <input type="number" aria-label="Page number" key={page} min={1} max={pdf.numPages} defaultValue={page} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}
+        onBlur={e=>{const n=Math.min(Math.max(1,Math.round(Number(e.target.value)||page)),pdf.numPages);setPage(n);e.target.value=String(n)}}/>
+      <span> / {pdf.numPages}</span>
+      <button className="icon" aria-label="Next page" disabled={page>=pdf.numPages} onClick={()=>setPage(page+1)}><ChevronRight/></button>
+      <span className="divider"/>
+      <button className="icon" aria-label="Zoom out" disabled={zoom<=0.75} onClick={()=>setZoom(zoom-.25)}><Minus/></button>
+      <button aria-label="Reset zoom" onClick={()=>setZoom(1)}>{zoom*100}%</button>
+      <button className="icon" aria-label="Zoom in" disabled={zoom>=2.5} onClick={()=>setZoom(zoom+.25)}><Plus/></button>
+    </div>}
+  </>
+}
