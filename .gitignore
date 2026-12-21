@@ -6,3 +6,6 @@ dist
 public/books/
 *.log
 .DS_Store
+
+*.pdf
+*Admin-Key.txt

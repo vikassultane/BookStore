@@ -1,83 +1,52 @@
 # BookStore
 
-[Open the library](https://bookstore-vikas.pages.dev) · [Admin sign-in](https://bookstore-vikas.pages.dev/admin)
+[Visit the campus library](https://studybookstore.pages.dev)
 
-BookStore is a responsive digital library with an illustrated featured shelf, book and author search, category browsing, language filters, sorting, grid and list views, and a dark theme. Readers can save books and revisit recently opened titles on the same browser. The 12 starter editions open in a PDF.js reader that saves the current page. Books published from Google Drive use Google's embedded reader and download flow.
+BookStore helps college students and researchers find study materials, read PDFs and save a personal reading list. The website supports subject, author and language filters, text search, grid and list views, and a dark theme. Bookmarks, reading history and the last page of each hosted PDF stay in the reader's browser.
 
-## Apni PDF kaise publish karein
+## Publishing
 
-1. Admin sign-in par private key paste karein. Key ko password manager mein save karein.
-2. **Drive folder** par click karke PDF upload karein. Sirf us file ka **Share → General access → Anyone with the link → Viewer** select karein. Folder private rakhein.
-3. **Copy link** karein. Private browser window mein link check karein. PDF bina sign-in ke khulni chahiye. Download bhi enabled hona chahiye.
-4. Admin panel mein **Add book** kholein. Drive link, title, author aur category daalein. Language, year, description, file size aur cover bhi set kar sakte hain. Cover ke liye 2:3 portrait JPG, PNG ya WebP achha rahega.
-5. Sharing aur distribution rights confirm karke **Publish book** par click karein. Readers ko latest catalog page refresh karne par dikhega.
+Sign in with the private library key to manage books and subjects. Only share documents and artwork you have permission to publish.
 
-**Bulk add** accepts up to 20 lines at once. Paste tab-separated spreadsheet rows or use vertical bars, without a header.
+- **Upload PDF** accepts one PDF up to 20 MiB. BookStore renders its first page as a cover and counts the pages in the browser. You can supply your own JPEG, PNG or WebP cover. PDF.js runs the online reader.
+- **Google Drive** supports larger files and collections. Share each PDF as a viewer with anyone who has the link, allow downloading and test the link in a private window. Paste the file link into the book form. The folder can stay private. Google controls preview availability, traffic limits and download prompts.
+- **Bulk add** accepts 1–20 Drive links at a time. Paste one row per book using tabs or vertical bars. The final three fields are optional. You can edit covers afterwards.
 
 ```text
 Title | Author | Category | Drive file link | Language | Year | Size in MB
 ```
 
-The last three columns are optional. You can edit each entry to add a description, cover or featured placement. Duplicate Drive IDs are rejected and a failed batch saves no books. The category field also accepts new names. Rename categories in the Categories tab, or remove them after reassigning all books.
+Prices are optional and require a link to an HTTPS listing. Specify the format of the listed edition. Reading and downloading stay free. A catalog-only entry contains bibliographic details and a cover. It has no PDF.
 
-## Storage and privacy
-
-- **Google Drive** holds your PDFs. A published file link is public to visitors. Only publish works you may distribute. The app does not list private folders or change Drive permissions. Removing a catalog entry leaves the original file intact. Change sharing in Drive to withdraw public access.
-- **Cloudflare D1** stores the catalog, resized covers, login records, recent admin activity and download click counts. The Drive storage card totals the sizes entered by the admin. Check actual remaining quota in Google Drive, including storage shared with Gmail and Photos. Google may restrict previews or downloads during high traffic.
-- **Cloudflare Pages** serves the site and starter editions. The Pages Function handles only `/api/*`. A click count records requests through the site's download buttons, coalescing repeat clicks within five seconds per title. It cannot confirm that a transfer completed.
-- **On the reader's device**, local storage holds saved books, recent reads, starter page numbers and viewing preferences. Clearing site data resets them.
-- **Admin access** uses a randomly generated 256-bit key. D1 stores its digest. Successful sign-ins establish an eight-hour HttpOnly session with Secure on HTTPS and SameSite Strict. The API checks write origins and limits failed login attempts. The production key and folder link are kept out of the repository.
+The dashboard reports direct storage and counts download clicks with a five-second cooldown per title. Removing an uploaded book deletes the hosted PDF. Removing a Drive entry leaves the original Drive file unchanged.
 
 ## Development
 
-Use Node 24 and npm.
+Use Node.js 24 and npm.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-On first run the build typesets the starter editions into the ignored `public/books/` directory. Local development uses Node's SQLite database in `.local/library.db`. The first launch writes a separate development key to `.local/admin-key`. Development never connects to the production D1 database.
+The first run creates a blank SQLite library and a private development key in the ignored `.local` directory. The development server uses the same API handlers as production and keeps file bytes in SQLite. Never commit private keys, database dumps or book files.
 
 ```sh
-npm run check
 npm test
 npm run build
 npm run test:browser
 ```
 
-The browser test starts an isolated preview with an in-memory database. Set `CHROMIUM_PATH` to a local Chromium executable if it is not at `/usr/bin/chromium`. To regenerate PDFs after editing a source, run `npm run books -- --force`.
+Browser tests run in an isolated in-memory catalog. Set `CHROMIUM_PATH` if Chromium lives outside `/usr/bin/chromium`.
 
-## Deployment and maintenance
+## Cloudflare Pages
 
-Cloudflare Pages builds the production branch `main` using `npm run build` and publishes `dist`. The project requires a D1 binding named `DB` in production. The production database is already initialized. Publishing books does not require a code deployment.
+1. Connect the repository with production branch `main`, build command `npm run build` and output directory `dist`.
+2. Bind a D1 database as `DB` and Workers KV as `FILES`. Use separate data stores for any writable preview environments.
+3. For a fresh database, run [server/schema.sql](server/schema.sql). For a database created by the original release, apply [server/migrate-v2.sql](server/migrate-v2.sql) once instead. This archives the original starter records.
+4. In D1's `settings` table, store the lowercase hexadecimal SHA-256 digest of a randomly generated 32-byte, base64url-encoded admin key under `adminHash`. Keep the plaintext key private. Set `driveFolder` to the owner’s Drive folder URL.
+5. Deploy after binding the services. The build bundles [server/worker.ts](server/worker.ts) into `dist/_worker.js`. The previous site forwards visitors to the campus library.
 
-For a fresh instance, create an empty D1 database, execute [server/schema.sql](server/schema.sql), and optionally apply the SQL printed by `node scripts/seed.mjs`. Set the two rows in `settings` using a trusted administrator connection. Keep these values outside the repository.
+Production uses HTTPS-only, HttpOnly, same-site session cookies with an eight-hour lifetime. The server requires a session for publishing, editing, removal and the dashboard. It checks the origin of write requests and limits login attempts. Cloudflare service limits apply. Check [KV quotas](https://developers.cloudflare.com/kv/platform/limits/) before using direct storage for larger collections.
 
-| Name | Value |
-| --- | --- |
-| `driveFolder` | Private Google Drive folder URL shown after admin sign-in |
-| `adminHash` | Lowercase SHA-256 hex digest of a new random 32-byte key encoded as base64url text, without a trailing newline |
-
-For key rotation, generate a fresh high-entropy key in a trusted environment, update the digest and clear `sessions` to revoke existing sign-ins. Store the raw key in a private password manager. Do not include any admin key in a commit, issue or client-side environment variable.
-
-## Starter editions
-
-The [catalog](classics/books.json) pairs the following US public-domain texts with original AI-generated jackets. The compressed sources contain reading text adapted for this edition. The build normalizes spacing, omits illustrations and typesets PDFs with embedded fonts. Availability of works outside the US depends on local copyright law.
-
-| Title | Source edition |
-| --- | --- |
-| The Great Gatsby | [64317](https://www.gutenberg.org/ebooks/64317) |
-| Pride and Prejudice | [1342](https://www.gutenberg.org/ebooks/1342) |
-| The Adventures of Sherlock Holmes | [1661](https://www.gutenberg.org/ebooks/1661) |
-| Alice’s Adventures in Wonderland | [11](https://www.gutenberg.org/ebooks/11) |
-| Frankenstein | [84](https://www.gutenberg.org/ebooks/84) |
-| Meditations | [2680](https://www.gutenberg.org/ebooks/2680) |
-| The Call of the Wild | [215](https://www.gutenberg.org/ebooks/215) |
-| Moby-Dick | [2701](https://www.gutenberg.org/ebooks/2701) |
-| Treasure Island | [120](https://www.gutenberg.org/ebooks/120) |
-| The Picture of Dorian Gray | [174](https://www.gutenberg.org/ebooks/174) |
-| Dracula | [345](https://www.gutenberg.org/ebooks/345) |
-| The Time Machine | [35](https://www.gutenberg.org/ebooks/35) |
-
-The book text sources come from Project Gutenberg. This site is independently published. See [third-party notices](public/notices.txt) for fonts and libraries.
+[Third-party software notices](public/notices.txt)

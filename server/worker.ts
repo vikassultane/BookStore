@@ -1,7 +1,13 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import { driveLink, type Book } from '../src/model.ts'
 
+export interface FileStore {
+  put(key: string, data: ArrayBuffer): Promise<unknown>
+  get(key: string, type: 'arrayBuffer'): Promise<ArrayBuffer | null>
+  delete(key: string): Promise<unknown>
+}
 interface Env {
+  FILES: FileStore
   DB: D1Database
   ASSETS: { fetch: (req: Request) => Promise<Response> }
 }
@@ -74,7 +80,71 @@ async function readBody(req: Request) {
   throw new BadRequest('Invalid request.')
 }
 
-export async function api(req: Request, db: D1Database) {
+const MAX_FILE = 20 * 1024 * 1024
+async function uploadBody(req: Request) {
+  const length = Number(req.headers.get('content-length'))
+  if (!length || length > MAX_FILE + 220000) throw new BadRequest('Upload a PDF up to 20 MiB.', 413)
+  const form = await req.formData()
+  const file = form.get('pdf'),
+    raw = form.get('details')
+  if (
+    !file ||
+    typeof file === 'string' ||
+    file.type !== 'application/pdf' ||
+    file.size > MAX_FILE ||
+    file.size < 16
+  )
+    throw new BadRequest('Choose a PDF up to 20 MiB.')
+  if (typeof raw !== 'string' || raw.length > 210000) throw new BadRequest('Invalid details.')
+  let details: Record<string, unknown>
+  try {
+    details = JSON.parse(raw)
+  } catch {
+    throw new BadRequest('Invalid details.')
+  }
+  if (
+    !details ||
+    typeof details !== 'object' ||
+    Array.isArray(details) ||
+    details.books ||
+    details.id ||
+    details.link ||
+    details.catalogOnly ||
+    details.confirmed !== true
+  )
+    throw new BadRequest('Confirm publishing rights and provide one new book.')
+  const data = await file.arrayBuffer(),
+    decode = new TextDecoder()
+  if (
+    !decode.decode(data.slice(0, 8)).startsWith('%PDF-') ||
+    !decode.decode(data.slice(-2048)).includes('%%EOF')
+  )
+    throw new BadRequest('The file does not appear to be a complete PDF.')
+  return { data, details }
+}
+
+function priceInfo(item: Record<string, unknown>) {
+  const price = field(item.price, 'price', 22, false)
+  if (!price) return [null, null, null] as const
+  const source = field(item.priceSource, 'price source', 1000)
+  const label = field(item.priceLabel, 'edition type', 30, false) || 'Print price'
+  if (
+    !/^(₹|\$|€|£|INR |USD |EUR |GBP )\s*[0-9]{1,8}(?:\.[0-9]{1,2})?$/.test(price) ||
+    !['Print price', 'Paperback', 'Hardcover', 'Original price', 'Print MRP'].includes(label)
+  )
+    throw new BadRequest('Include currency in the price, for example ₹250 or $23.99.')
+  let parsed
+  try {
+    parsed = new URL(source)
+  } catch {
+    throw new BadRequest('Enter the price source URL.')
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password)
+    throw new BadRequest('Use an HTTPS listing URL.')
+  return [price, parsed.href, label] as const
+}
+
+export async function api(req: Request, db: D1Database, files?: FileStore) {
   try {
     const url = new URL(req.url),
       path = url.pathname.slice(4)
@@ -88,9 +158,12 @@ export async function api(req: Request, db: D1Database) {
     if (req.method === 'GET' && path === '/catalog') {
       const [books, categories] = await db.batch([
         query(
-          'SELECT id,title,author,category,description,language,year,drive,resource,size,featured,added,downloads,coverVersion FROM books ORDER BY added DESC',
+          'SELECT id,title,author,category,description,language,year,drive,resource,size,featured,added,downloads,coverVersion,catalogOnly,pages,price,priceSource,priceLabel FROM books WHERE archived=0 ORDER BY added DESC',
         ),
-        query('SELECT name FROM categories ORDER BY name'),
+        query(`SELECT c.name FROM categories c WHERE NOT EXISTS
+          (SELECT 1 FROM books b WHERE b.category=c.name AND b.archived=1)
+          OR EXISTS(SELECT 1 FROM books b WHERE b.category=c.name AND b.archived=0)
+          ORDER BY name`),
       ])
       return json({
         books: books.results,
@@ -113,15 +186,43 @@ export async function api(req: Request, db: D1Database) {
         },
       )
     }
+    if ((req.method === 'GET' || req.method === 'HEAD') && /^\/pdf\/[\w-]+$/.test(path)) {
+      const book = await query(
+        'SELECT objectKey,title FROM books WHERE id=? AND archived=0 AND catalogOnly=0',
+        path.slice(5),
+      ).first<{ title: string; objectKey: string | null }>()
+      const key = book?.objectKey
+      if (!key) return json({ error: 'PDF not found.' }, 404)
+      const data = await files?.get(key, 'arrayBuffer')
+      if (!data)
+        return json({ error: 'This PDF is still becoming available. Retry shortly.' }, 503, {
+          'Retry-After': '30',
+        })
+      const filename = encodeURIComponent(book.title.replace(/[\\/]/g, '-') + '.pdf').replace(
+        /['()*]/g,
+        (c) => '%' + c.charCodeAt(0).toString(16),
+      )
+      const headers = {
+        'Content-Type': 'application/pdf',
+        'Content-Length': String(data.byteLength),
+        'Content-Disposition': 'inline; filename="book.pdf"; filename*=UTF-8\'\'' + filename,
+        'Cache-Control': 'public, max-age=300',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "sandbox; default-src 'none'; frame-ancestors 'none'",
+      }
+      return new Response(req.method === 'HEAD' ? null : data, { headers })
+    }
     const write = req.method === 'POST'
     if (write && req.headers.get('origin') !== url.origin)
       throw new BadRequest('Invalid request origin.', 403)
-    const body = write ? await readBody(req) : {}
+    const multipart =
+      write && path === '/save' && req.headers.get('content-type')?.startsWith('multipart/form-data;')
+    let body = write && !multipart ? await readBody(req) : {}
     if (write && path === '/download') {
       const id = field(body.id, 'book', 50)
       // Count link clicks, with a per-title cooldown to coalesce immediate retries.
       await query(
-        'UPDATE books SET downloads=downloads+1, counted=? WHERE id=? AND counted<?',
+        'UPDATE books SET downloads=downloads+1, counted=? WHERE id=? AND counted<? AND archived=0 AND catalogOnly=0',
         now,
         id,
         now - 5000,
@@ -199,12 +300,22 @@ export async function api(req: Request, db: D1Database) {
     }
     if (write && path === '/remove') {
       const id = field(body.id, 'book ID', 50)
-      const book = await query('SELECT title FROM books WHERE id=?', id).first<Book>()
+      const book = await query('SELECT title,objectKey FROM books WHERE id=? AND archived=0', id).first<{
+        title: string
+        objectKey: string | null
+      }>()
       if (!book) throw new BadRequest('Book not found.', 404)
-      await db.batch([query('DELETE FROM books WHERE id=?', id), audit('Removed ' + book.title)])
+      await db.batch([
+        query('DELETE FROM books WHERE id=? AND archived=0', id),
+        audit('Removed ' + book.title),
+      ])
+      if (book.objectKey) await files?.delete(book.objectKey)
       return json({ ok: true })
     }
     if (write && path === '/save') {
+      const upload = multipart ? await uploadBody(req) : null
+      if (upload) body = upload.details
+      let storedKey: string | null = null
       const entries = Array.isArray(body.books) ? body.books : [body]
       if (!entries.length || entries.length > 20) throw new BadRequest('Select between 1 and 20 books.')
       const batch = []
@@ -212,7 +323,11 @@ export async function api(req: Request, db: D1Database) {
         if (!item || typeof item !== 'object') throw new BadRequest('Invalid book.')
         const data = item as Record<string, unknown>
         const id = data.id ? field(data.id, 'ID', 50) : crypto.randomUUID()
-        const old = data.id ? await query('SELECT * FROM books WHERE id=?', id).first<Book>() : null
+        const old = data.id
+          ? await query('SELECT * FROM books WHERE id=? AND archived=0', id).first<
+              Book & { objectKey: string | null }
+            >()
+          : null
         if (data.id && !old) throw new BadRequest('Book not found.', 404)
         const title = field(data.title, 'title', 180),
           author = field(data.author, 'author', 110)
@@ -222,11 +337,24 @@ export async function api(req: Request, db: D1Database) {
         const year = data.year ? Number(data.year) : null
         if (year !== null && (!Number.isInteger(year) || year < 1 || year > 9999))
           throw new BadRequest('Check the publication year.')
-        const size = data.size ? Number(data.size) : null
+        const size = upload
+          ? Math.max(0.01, Number((upload.data.byteLength / 1000000).toFixed(2)))
+          : old?.objectKey
+            ? old.size
+            : data.size
+              ? Number(data.size)
+              : null
+        const catalogOnly = old ? old.catalogOnly : data.catalogOnly === true ? 1 : 0
+        const pages = data.pages ? Number(data.pages) : null
+        if (pages !== null && (!Number.isInteger(pages) || pages < 1 || pages > 99999))
+          throw new BadRequest('Check the number of pages.')
+        const [price, priceSource, priceLabel] = priceInfo(data)
         if (size !== null && (!Number.isFinite(size) || size <= 0 || size > 5000000))
           throw new BadRequest('Enter the PDF size in MB.')
         const link = data.link ? driveLink(field(data.link, 'public PDF link', 1024)) : null
-        if ((!old || old.drive || data.link) && !link)
+        if (link && (old?.objectKey || catalogOnly))
+          throw new BadRequest('Cannot mix different sources.')
+        if (!catalogOnly && !upload && !old?.objectKey && !link)
           throw new BadRequest('Use a Google Drive file link for “' + title + '”.')
         if (
           link &&
@@ -237,14 +365,17 @@ export async function api(req: Request, db: D1Database) {
         const cover = data.cover ? validCover(data.cover) : null
         const version = cover ? crypto.randomUUID() : (old?.coverVersion ?? null)
         const featured = data.featured ? old?.featured || 1 : 0
+        const objectKey = upload ? 'pdf/' + crypto.randomUUID() : (old?.objectKey ?? null)
+        if (upload) storedKey = objectKey
         batch.push(
           query('INSERT OR IGNORE INTO categories(name) VALUES(?)', category),
           query(
-            `INSERT INTO books(id,title,author,category,description,language,year,drive,resource,size,featured,added,coverVersion)
-            VALUES(?,?,?,(SELECT name FROM categories WHERE name=?),?,?,?,?,?,?,?,?,?)
+            `INSERT INTO books(id,title,author,category,description,language,year,drive,resource,size,featured,added,coverVersion,objectKey,catalogOnly,pages,price,priceSource,priceLabel)
+            VALUES(?,?,?,(SELECT name FROM categories WHERE name=?),?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET title=excluded.title,author=excluded.author,category=excluded.category,
             description=excluded.description,language=excluded.language,year=excluded.year,drive=excluded.drive,
-            resource=excluded.resource,size=excluded.size,featured=excluded.featured,coverVersion=excluded.coverVersion`,
+            resource=excluded.resource,size=excluded.size,featured=excluded.featured,coverVersion=excluded.coverVersion,
+            pages=excluded.pages,price=excluded.price,priceSource=excluded.priceSource,priceLabel=excluded.priceLabel`,
             id,
             title,
             author,
@@ -258,12 +389,27 @@ export async function api(req: Request, db: D1Database) {
             featured,
             old?.added ?? now - index,
             version,
+            objectKey,
+            catalogOnly,
+            pages,
+            price,
+            priceSource,
+            priceLabel,
           ),
           audit((old ? 'Edited ' : 'Published ') + title),
         )
         if (cover) batch.push(query('INSERT OR REPLACE INTO covers(id,image) VALUES(?,?)', id, cover))
       }
-      await db.batch(batch)
+      if (upload && storedKey) {
+        if (!files) throw new BadRequest('File storage is unavailable.', 503)
+        await files.put(storedKey, upload.data)
+      }
+      try {
+        await db.batch(batch)
+      } catch (err) {
+        if (storedKey) await files?.delete(storedKey)
+        throw err
+      }
       return json({ ok: true })
     }
     return json({ error: 'Not found.' }, 404)
@@ -278,8 +424,15 @@ export async function api(req: Request, db: D1Database) {
 
 export default {
   async fetch(request: Request, env: Env) {
-    return new URL(request.url).pathname.startsWith('/api/')
-      ? api(request, env.DB)
-      : env.ASSETS.fetch(request)
+    const url = new URL(request.url)
+    if (
+      url.hostname === 'bookstore-vikas.pages.dev' ||
+      url.hostname.endsWith('.bookstore-vikas.pages.dev')
+    ) {
+      const next = ['/library', '/recent'].includes(url.pathname) ? url.pathname : '/'
+      return Response.redirect('https://studybookstore.pages.dev' + next, 302)
+    }
+    if (/^\/admin\/?$/.test(url.pathname)) return Response.redirect(url.origin + '/', 302)
+    return url.pathname.startsWith('/api/') ? api(request, env.DB, env.FILES) : env.ASSETS.fetch(request)
   },
 }

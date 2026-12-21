@@ -13,6 +13,11 @@ export interface Book {
   added: number
   downloads: number
   coverVersion: string | null
+  catalogOnly: number
+  pages: number | null
+  price: string | null
+  priceLabel: string | null
+  priceSource: string | null
 }
 export interface Catalog {
   books: Book[]
@@ -55,10 +60,6 @@ export function driveUrl(
   if (b.resource) url.searchParams.set('resourcekey', b.resource)
   return url.href
 }
-export const pdfUrl = (b: Book) => (b.drive ? driveUrl(b, 'download') : '/books/' + b.id + '.pdf')
+export const pdfUrl = (b: Book) => (b.drive ? driveUrl(b, 'download') : '/api/pdf/' + b.id)
 export const coverUrl = (b: Book) =>
-  b.coverVersion
-    ? '/api/cover/' + b.id + '?v=' + b.coverVersion
-    : b.drive
-      ? null
-      : '/covers/' + b.id + '.webp'
+  b.coverVersion ? '/api/cover/' + b.id + '?v=' + b.coverVersion : null

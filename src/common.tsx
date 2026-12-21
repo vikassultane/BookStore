@@ -16,8 +16,8 @@ export async function request<T = unknown>(path: string, data?: unknown): Promis
       ? {}
       : {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data),
+          headers: data instanceof FormData ? undefined : { 'Content-Type': 'application/json' },
+          body: data instanceof FormData ? data : JSON.stringify(data),
           keepalive: path === 'download',
         },
   )

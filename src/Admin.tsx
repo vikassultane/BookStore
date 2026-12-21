@@ -125,7 +125,8 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
     )
   const { books, categories } = catalog
   const drive = books.filter((b) => b.drive)
-  const size = drive.reduce((sum, b) => sum + (b.size || 0), 0)
+  const hosted = books.filter((b) => !b.drive && !b.catalogOnly)
+  const size = hosted.reduce((sum, b) => sum + (b.size || 0), 0)
   const filtered = books.filter((b) =>
     (b.title + ' ' + b.author + ' ' + b.category).toLowerCase().includes(q.toLowerCase()),
   )
@@ -145,9 +146,11 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
       </div>
       <div className="stats">
         <div>
-          <span>Published books</span>
+          <span>Catalog entries</span>
           <strong>{books.length}</strong>
-          <small>{drive.length} on Google Drive</small>
+          <small>
+            {hosted.length} uploaded · {drive.length} Drive links
+          </small>
         </div>
         <div>
           <span>Download clicks</span>
@@ -155,13 +158,11 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
           <small>Across published titles</small>
         </div>
         <div>
-          <span>Drive PDFs with a known size</span>
+          <span>Direct PDF storage</span>
           <strong>
             {size >= 1000 ? (size / 1000).toFixed(2) + ' GB' : Number(size.toFixed(2)) + ' MB'}
           </strong>
-          <small>
-            {drive.filter((b) => b.size).length} of {drive.length} file sizes entered
-          </small>
+          <small>Google Drive links use separate storage</small>
         </div>
       </div>
       <div className="admin-bar">
@@ -229,7 +230,7 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
                 </small>
               </div>
               <small>
-                {b.drive ? 'Drive' : 'Starter'} · {b.downloads} clicks
+                {b.drive ? 'Drive' : b.catalogOnly ? 'Catalog only' : 'Uploaded'} · {b.downloads} clicks
               </small>
               <button className="icon" aria-label={'Edit ' + b.title} onClick={() => open(b)}>
                 <Edit3 />
@@ -332,7 +333,11 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
         <Modal label="Remove book" close={close}>
           <Close close={close} />
           <h3>Remove this book?</h3>
-          <p>“{remove.title}” will disappear from the library. Your Drive files will stay untouched.</p>
+          <p>
+            “{remove.title}” will be removed from the library.{' '}
+            {!remove.drive && !remove.catalogOnly ? 'The uploaded PDF will also be deleted.' : ''} Your
+            Drive files will stay untouched.
+          </p>
           {warning}
           <div className="actions">
             <button className="secondary" onClick={close}>
@@ -350,6 +355,36 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
       )}
     </div>
   )
+}
+
+async function firstPage(file: File) {
+  if (file.type !== 'application/pdf' || file.size > 20 * 1024 * 1024)
+    throw Error('Choose a PDF up to 20 MiB or add it through Drive.')
+  const [module, { default: worker }] = await Promise.all([
+    import('pdfjs-dist'),
+    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+  ])
+  module.GlobalWorkerOptions.workerSrc = worker
+  const task = module.getDocument({ data: await file.arrayBuffer() })
+  try {
+    const pdf = await task.promise
+    const page = await pdf.getPage(1),
+      base = page.getViewport({ scale: 1 })
+    const viewport = page.getViewport({ scale: Math.min(440 / base.width, 660 / base.height) })
+    const canvas = document.createElement('canvas')
+    canvas.width = viewport.width
+    canvas.height = viewport.height
+    await page.render({ canvas, viewport }).promise
+    const result = canvas.toDataURL('image/webp', 0.78)
+    return {
+      pages: pdf.numPages,
+      cover: result.length < 190000 ? result : canvas.toDataURL('image/webp', 0.52),
+    }
+  } catch {
+    throw Error('Could not read this PDF. Use a complete, unencrypted file.')
+  } finally {
+    await task.destroy()
+  }
 }
 
 async function compress(file: File) {
@@ -385,6 +420,7 @@ function Editor({
 }) {
   const book = typeof mode === 'object' ? mode : null
   const bulk = mode === 'bulk'
+  const [direct, setDirect] = useState(!book && !bulk)
   const [link, setLink] = useState(book?.drive ? driveUrl(book, 'view') : '')
   const [issue, setIssue] = useState('')
   const [processing, process] = useState(false)
@@ -411,14 +447,24 @@ function Editor({
         await send('save', { books, confirmed: fd.has('confirmed') })
       } else {
         const file = fd.get('cover') as File
-        const cover = file?.size ? await compress(file) : undefined
-        await send('save', {
+        const pdf = fd.get('pdf') as File | null
+        const extracted = direct && pdf?.size ? await firstPage(pdf) : null
+        const cover = file?.size ? await compress(file) : extracted?.cover
+        fd.delete('pdf')
+        const info = {
           ...Object.fromEntries(fd),
           cover,
           featured: fd.has('featured'),
           confirmed: fd.has('confirmed'),
           id: book?.id,
-        })
+          pages: extracted?.pages || fd.get('pages'),
+        }
+        if (direct && pdf) {
+          const multipart = new FormData()
+          multipart.append('details', JSON.stringify(info))
+          multipart.append('pdf', pdf)
+          await send('save', multipart)
+        } else await send('save', info)
       }
     } catch (e) {
       setIssue(errorMessage(e))
@@ -429,7 +475,26 @@ function Editor({
   return (
     <form onSubmit={submit}>
       <h2>{book ? 'Edit book' : bulk ? 'Bulk add' : 'Add a book'}</h2>
-      {!book || book.drive ? (
+      {!book && !bulk && (
+        <div className="tabs source">
+          <button type="button" aria-pressed={direct} onClick={() => setDirect(true)}>
+            Upload PDF
+          </button>
+          <button type="button" aria-pressed={!direct} onClick={() => setDirect(false)}>
+            Google Drive
+          </button>
+        </div>
+      )}
+      {direct ? (
+        <label className="field">
+          PDF file
+          <input type="file" name="pdf" accept="application/pdf" required />
+          <small>
+            Up to 20 MiB. The first page becomes the cover automatically. Use Drive for larger
+            collections.
+          </small>
+        </label>
+      ) : !book || book.drive ? (
         <p>
           Upload PDFs to your{' '}
           <a href={folder} target="_blank" rel="noreferrer">
@@ -438,7 +503,9 @@ function Editor({
           . For each PDF, choose Share → Anyone with the link → Viewer. Copy its link below.
         </p>
       ) : (
-        <p>Editing a starter book. Its PDF stays on the website.</p>
+        <p>
+          {book.catalogOnly ? 'Catalog entry without a PDF.' : 'This PDF is hosted on the library site.'}
+        </p>
       )}
       {bulk ? (
         <>
@@ -458,7 +525,7 @@ function Editor({
         </>
       ) : (
         <>
-          {(!book || book.drive) && (
+          {!direct && (!book || book.drive) && (
             <label className="field">
               Google Drive PDF link
               <input
@@ -516,7 +583,7 @@ function Editor({
               Publication year
               <input name="year" type="number" min={1} max={9999} defaultValue={book?.year ?? ''} />
             </label>
-            {(!book || book.drive) && (
+            {!direct && (!book || book.drive) && (
               <label className="field">
                 PDF size in MB
                 <input
@@ -529,6 +596,35 @@ function Editor({
               </label>
             )}
           </div>
+          <div className="pairs">
+            {!direct && (
+              <label className="field">
+                Pages
+                <input name="pages" type="number" min="1" max="99999" defaultValue={book?.pages ?? ''} />
+              </label>
+            )}
+            <label className="field">
+              Reference price
+              <input name="price" placeholder="₹250" maxLength={22} defaultValue={book?.price ?? ''} />
+            </label>
+            <label className="field">
+              Price type
+              <select name="priceLabel" defaultValue={book?.priceLabel || 'Print price'}>
+                {['Print price', 'Print MRP', 'Paperback', 'Hardcover', 'Original price'].map((l) => (
+                  <option key={l}>{l}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              Price source
+              <input
+                type="url"
+                name="priceSource"
+                defaultValue={book?.priceSource ?? ''}
+                placeholder="https://…"
+              />
+            </label>
+          </div>
           <label className="field">
             Description
             <textarea name="description" rows={3} maxLength={1400} defaultValue={book?.description} />
@@ -537,16 +633,12 @@ function Editor({
             Cover image · optional
             <input name="cover" type="file" accept="image/jpeg,image/webp,image/png" />
           </label>
-          <label className="check">
-            <input type="checkbox" name="featured" defaultChecked={!!book?.featured} />
-            Feature on the homepage
-          </label>
         </>
       )}
       {(!book || (book.drive && (book.drive !== drive?.drive || book.resource !== drive?.resource))) && (
         <label className="check">
-          <input name="confirmed" type="checkbox" required />I have the right to publish these PDFs and
-          have checked their public sharing settings.
+          <input name="confirmed" type="checkbox" required />I have permission to make these PDFs
+          publicly readable and downloadable.
         </label>
       )}
       {(issue || error) && (
@@ -556,7 +648,7 @@ function Editor({
       )}
       <button
         className="primary"
-        disabled={processing || busy || (!bulk && (!book || book.drive !== null) && !drive)}
+        disabled={processing || busy || (!direct && !bulk && (!book || book.drive !== null) && !drive)}
       >
         {processing ? 'Saving…' : book ? 'Save changes' : bulk ? 'Publish books' : 'Publish book'}
       </button>

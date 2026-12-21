@@ -1,12 +1,11 @@
 {
   "name": "bookstore",
   "version": "1.0.0",
-  "description": "A digital library for reading, saving and publishing Google Drive books.",
+  "description": "A student library with an online reader, direct PDF uploads and Google Drive support.",
   "scripts": {
-    "books": "node scripts/typeset.mjs",
-    "dev": "npm run books && vite",
+    "dev": "vite",
     "check": "tsc --noEmit",
-    "build": "npm run check && npm run books && vite build && esbuild server/worker.ts --bundle --format=esm --target=es2022 --outfile=dist/_worker.js",
+    "build": "npm run check && vite build && esbuild server/worker.ts --bundle --format=esm --target=es2022 --outfile=dist/_worker.js",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs"
   },
@@ -30,8 +29,6 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",
-    "@fontsource/source-sans-3": "^5.3.2",
-    "@fontsource/source-serif-4": "^5.3.2",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

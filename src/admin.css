@@ -14,7 +14,7 @@
 .admin.login > svg {
   width: 34px;
   height: 34px;
-  color: var(--green);
+  color: var(--accent);
   margin-bottom: 18px;
 }
 .admin p,
@@ -60,7 +60,7 @@
   display: block;
   font-size: 28px;
   font-family: var(--serif);
-  color: var(--green);
+  color: var(--accent);
   margin: 7px 0;
 }
 .stats span {
@@ -76,8 +76,8 @@
   font-size: 15px;
 }
 .tabs button[aria-pressed='true'] {
-  border-color: var(--green);
-  color: var(--green);
+  border-color: var(--accent);
+  color: var(--accent);
   font-weight: 700;
 }
 .admin small {
@@ -117,7 +117,7 @@
   width: min(94vw, 700px);
 }
 .editor form a {
-  color: var(--green);
+  color: var(--accent);
   font-weight: 600;
   text-decoration: underline;
 }
@@ -138,7 +138,7 @@
   height: 17px;
   margin: 1px 0;
   flex-shrink: 0;
-  accent-color: var(--greenBtn);
+  accent-color: var(--button-color);
 }
 .warning,
 .success {
@@ -147,7 +147,7 @@
   overflow-wrap: anywhere;
 }
 .success {
-  color: var(--green);
+  color: var(--accent);
 }
 .cat-form {
   margin-bottom: 20px;
@@ -197,4 +197,15 @@
     gap: 6px;
     padding: 0 12px;
   }
+}
+.tabs.source {
+  margin-top: 10px;
+}
+.field small {
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--faint);
+}
+.field [type='file'] {
+  white-space: normal;
 }

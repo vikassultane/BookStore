@@ -4,8 +4,6 @@ import {
   BookOpen,
   Bookmark,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Search,
   X,
   Moon,
@@ -13,17 +11,16 @@ import {
   LayoutGrid,
   List,
   SlidersHorizontal,
-  Sparkles,
-  Mountain,
-  Heart,
-  ScanSearch,
-  Telescope,
-  Feather,
-  Ghost,
-  WandSparkles,
+  GraduationCap,
+  Cpu,
+  Network,
+  Microscope,
+  Brain,
+  ShieldCheck,
+  Landmark,
+  FileText,
+  ExternalLink,
   LibraryBig,
-  UserRound,
-  LockKeyhole,
   ArrowLeft,
   Check,
   Layers,
@@ -41,17 +38,16 @@ const Reader = lazy(() => import('./Reader'))
 const Admin = lazy(() => import('./Admin'))
 const byName = (a: string, b: string) => a.localeCompare(b)
 const icons: Record<string, LucideIcon> = {
-  Fiction: BookOpen,
-  Adventure: Mountain,
-  Romance: Heart,
-  Mystery: ScanSearch,
-  Fantasy: WandSparkles,
-  Philosophy: Feather,
-  Horror: Ghost,
-  'Science Fiction': Telescope,
+  'Computer Science': Cpu,
+  'Information Technology': Network,
+  Engineering: Cpu,
+  Research: Microscope,
+  Cybersecurity: ShieldCheck,
+  Psychology: Brain,
+  Philosophy: Landmark,
 }
 const sorts = ['Recently added', 'Most popular', 'Title A–Z', 'Author A–Z']
-const getRoute = () => location.pathname.replace(/\/$/, '') || '/'
+const getRoute = () => (['/library', '/recent'].includes(location.pathname) ? location.pathname : '/')
 const sortCategories = (names: string[]) => [
   ...new Set([...Object.keys(icons).filter((x) => names.includes(x)), ...names]),
 ]
@@ -77,12 +73,24 @@ function App() {
   const [search, setSearch] = useState('')
   const [details, showDetails] = useState<Book | null>(null)
   const [reading, setReading] = useState<Book | null>(null)
+  const [admin, setAdmin] = useState(false)
+  const [available, setAvailable] = useState(false)
+  const taps = useRef<number[]>([])
+  function pressBook() {
+    const t = performance.now()
+    taps.current = [...taps.current.filter((x) => t - x < 1600), t]
+    if (taps.current.length >= 3) {
+      taps.current = []
+      setMenu('')
+      setAdmin(true)
+      window.scrollTo(0, 0)
+    } else setMenu((value) => (value === 'user' ? '' : 'user'))
+  }
   const [menu, setMenu] = useState('')
   const [limit, setLimit] = useState(24)
   const [toast, setToast] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
-  const library = route === '/library' || route === '/recent',
-    admin = route === '/admin'
+  const library = route === '/library' || route === '/recent'
   const activeFilters = Number(!!filter.author) + Number(!!filter.language)
   const refresh = useCallback(async () => {
     setError('')
@@ -105,7 +113,10 @@ function App() {
     }
   }, [toast])
   useEffect(() => {
+    if (getRoute() === '/' && location.pathname !== '/') history.replaceState({}, '', '/')
     const outside = (e: Event) => {
+      if (!(e.target as Element)?.closest('.book-trigger')) taps.current = []
+
       if (!(e.target as Element)?.closest('.dropdown')) setMenu('')
     }
     const keys = (e: KeyboardEvent) => {
@@ -142,8 +153,10 @@ function App() {
       removeEventListener('keydown', keys)
     }
   }, [])
-  useEffect(() => setLimit(24), [category, sort, search, filter, route])
+  useEffect(() => setLimit(24), [category, sort, search, filter, route, available])
   const reset = () => {
+    setAdmin(false)
+    setAvailable(false)
     setFilter({ author: '', language: '' })
     setSearch('')
     select('')
@@ -167,16 +180,13 @@ function App() {
     setToast(had ? 'Removed from My Library' : 'Saved to My Library')
   }
   function read(book: Book) {
+    if (book.catalogOnly) return
     showDetails(null)
     setReading(book)
     setRecent([book.id, ...recent.filter((id) => id !== book.id)].slice(0, 100))
   }
   const books = catalog?.books ?? []
   const categories = useMemo(() => sortCategories(catalog?.categories ?? []), [catalog])
-  const featured = useMemo(() => {
-    const picks = books.filter((b) => b.featured).sort((a, b) => a.featured - b.featured)
-    return picks.length ? picks : books.slice(0, 3)
-  }, [catalog])
   const visible = useMemo(() => {
     const shelf = route === '/recent' ? recent : saved
     const words = normalize(search).trim().split(/\s+/)
@@ -184,10 +194,13 @@ function App() {
       (b) =>
         (!library || shelf.includes(b.id)) &&
         (!category || category === b.category) &&
+        (!available || !b.catalogOnly) &&
         (!filter.author || b.author === filter.author) &&
         (!filter.language || b.language === filter.language) &&
         words.every((w) =>
-          normalize([b.title, b.author, b.category, b.language, b.year].join(' ')).includes(w),
+          normalize(
+            [b.title, b.author, b.category, b.language, b.year, b.description].join(' '),
+          ).includes(w),
         ),
     )
     if (sort === sorts[1]) found.sort((a, b) => b.downloads - a.downloads)
@@ -195,7 +208,7 @@ function App() {
     else if (sort === sorts[3]) found.sort((a, b) => byName(a.author, b.author))
     else if (library) found.sort((a, b) => shelf.indexOf(a.id) - shelf.indexOf(b.id))
     return found
-  }, [catalog, route, saved, recent, category, filter, sort, search])
+  }, [catalog, route, saved, recent, category, filter, sort, search, available])
   const toggleMenu = (key: string) => setMenu(menu === key ? '' : key)
   const themeButton = (
     <button
@@ -219,7 +232,7 @@ function App() {
       BookStore
     </a>
   )
-  const filtered = !!(search || category || activeFilters)
+  const filtered = !!(search || category || activeFilters || available)
   return (
     <>
       <header className="top">
@@ -239,7 +252,7 @@ function App() {
                     aria-expanded={menu === 'categories'}
                     onClick={() => toggleMenu('categories')}
                   >
-                    Categories
+                    Subjects
                     <ChevronDown />
                   </button>
                   {menu === 'categories' && (
@@ -269,29 +282,7 @@ function App() {
                   My Library
                 </button>
               </nav>
-              <label className="search">
-                <Search />
-                <input
-                  ref={searchRef}
-                  placeholder="Search books, authors..."
-                  value={search}
-                  aria-label="Search books, authors"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      setSearch('')
-                      searchRef.current?.blur()
-                    }
-                  }}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-                {search ? (
-                  <button aria-label="Clear search" onClick={() => setSearch('')}>
-                    <X />
-                  </button>
-                ) : (
-                  <kbd>/</kbd>
-                )}
-              </label>
+              <div className="spacer" />
             </>
           )}
           {themeButton}
@@ -303,12 +294,12 @@ function App() {
           ) : (
             <div className="dropdown user">
               <button
-                className="avatar icon"
+                className="book-trigger icon"
                 aria-label="Reader menu"
                 aria-expanded={menu === 'user'}
-                onClick={() => toggleMenu('user')}
+                onClick={pressBook}
               >
-                <UserRound />
+                <BookOpen />
               </button>
               {menu === 'user' && (
                 <div className="popup">
@@ -319,11 +310,6 @@ function App() {
                   <button onClick={() => go('/recent')}>
                     <History />
                     Reading history
-                  </button>
-                  <hr />
-                  <button onClick={() => go('/admin')}>
-                    <LockKeyhole />
-                    Admin panel
                   </button>
                 </div>
               )}
@@ -348,12 +334,43 @@ function App() {
             </Suspense>
           ) : (
             <>
-              {!library && !search && !!featured.length && (
-                <Hero books={featured} read={read} details={showDetails} saved={saved} toggle={toggle} />
-              )}
-              <section id="browse" className={'browse ' + (library || search ? 'standalone' : '')}>
+              <section className={library ? 'shelf-search' : 'campus'}>
+                {!library && (
+                  <>
+                    <div className="eyebrow">
+                      <GraduationCap /> Students &amp; researchers
+                    </div>
+                    <h1>Campus Library</h1>
+                    <p>For IT, computer science, engineering and PhD students.</p>
+                  </>
+                )}
+                <label className="search">
+                  <Search />
+                  <input
+                    ref={searchRef}
+                    placeholder="Search title, author or subject"
+                    value={search}
+                    aria-label="Search books, authors, subjects"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setSearch('')
+                        searchRef.current?.blur()
+                      }
+                    }}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  {search ? (
+                    <button aria-label="Clear search" onClick={() => setSearch('')}>
+                      <X />
+                    </button>
+                  ) : (
+                    <kbd>/</kbd>
+                  )}
+                </label>
+              </section>
+              <section id="browse" className="browse">
                 <div className="toolbar">
-                  <h2>{library ? 'My Library' : search ? 'Search results' : 'Explore Books'}</h2>
+                  <h2>{library ? 'My Library' : search ? 'Search results' : 'Browse books'}</h2>
                   <div className="tools">
                     <button
                       className={'secondary filters ' + (activeFilters ? 'on' : '')}
@@ -426,10 +443,19 @@ function App() {
                     </button>
                   </div>
                 ) : (
-                  <div className="chips" aria-label="Categories">
-                    <button aria-pressed={!category} onClick={() => select('')}>
+                  <div
+                    className={categories.length <= 3 ? 'chips compact' : 'chips'}
+                    aria-label="Categories"
+                  >
+                    <button
+                      aria-pressed={!category && !available}
+                      onClick={() => {
+                        select('')
+                        setAvailable(false)
+                      }}
+                    >
                       <LayoutGrid />
-                      All Books
+                      All books
                     </button>
                     {categories.map((name) => {
                       const Icon = Object.hasOwn(icons, name) ? icons[name] : BookOpen
@@ -444,6 +470,14 @@ function App() {
                         </button>
                       )
                     })}
+                    <button
+                      className="available"
+                      aria-pressed={available}
+                      onClick={() => setAvailable(!available)}
+                    >
+                      <FileText />
+                      Free PDFs
+                    </button>
                   </div>
                 )}
                 {!!activeFilters && (
@@ -462,6 +496,7 @@ function App() {
                 <div className={'bookset ' + layout}>
                   {visible.slice(0, limit).map((book) => (
                     <article className="book" key={book.id}>
+                      <Save saved={saved.includes(book.id)} toggle={() => toggle(book.id)} />
                       <button
                         className="jacket"
                         aria-label={'Details for ' + book.title}
@@ -470,23 +505,28 @@ function App() {
                         <Cover book={book} />
                       </button>
                       <div className="book-copy">
+                        <div className="subject">{book.category}</div>
                         <div className="book-name">
                           <button onClick={() => showDetails(book)}>{book.title}</button>
-                          <Save saved={saved.includes(book.id)} toggle={() => toggle(book.id)} />
                         </div>
                         <p>{book.author}</p>
-                        {layout === 'list' && (
-                          <>
-                            <p className="summary">{book.description}</p>
-                            <div className="actions">
+                        {layout === 'list' && <p className="summary">{book.description}</p>}
+                        <Pricing book={book} />
+                        <div className="actions">
+                          {book.catalogOnly ? (
+                            <button className="secondary" onClick={() => showDetails(book)}>
+                              View details
+                            </button>
+                          ) : (
+                            <>
                               <button className="primary" onClick={() => read(book)}>
                                 <BookOpen />
                                 Read now
                               </button>
                               <DownloadBook compact book={book} />
-                            </div>
-                          </>
-                        )}
+                            </>
+                          )}
+                        </div>
                       </div>
                     </article>
                   ))}
@@ -546,16 +586,26 @@ function App() {
                     <div className="meta">
                       <Globe2 />
                       {details.language}
-                      {details.year && <> · {details.year}</>} · PDF
+                      {details.year && <> · {details.year}</>}
+                      {details.pages && <> · {details.pages} pages</>}
+                      {!details.catalogOnly && ' · PDF'}
                       {details.size ? ' · ' + details.size + ' MB' : ''}
                     </div>
                     <p>{details.description}</p>
+                    <Pricing book={details} />
+                    {!!details.catalogOnly && (
+                      <p className="only">Bibliographic entry. No PDF is available for this title.</p>
+                    )}
                     <div className="actions">
-                      <button className="primary" onClick={() => read(details)}>
-                        <BookOpen />
-                        Read now
-                      </button>
-                      <DownloadBook book={details} />
+                      {!details.catalogOnly && (
+                        <>
+                          <button className="primary" onClick={() => read(details)}>
+                            <BookOpen />
+                            Read now
+                          </button>
+                          <DownloadBook book={details} />
+                        </>
+                      )}
                       <Save saved={saved.includes(details.id)} toggle={() => toggle(details.id)} />
                     </div>
                   </div>
@@ -582,9 +632,7 @@ function App() {
       </main>
       <footer className="wrap">
         {brand}
-        <button onClick={() => go(admin ? '/' : '/admin')}>
-          {admin ? 'Discover books' : 'Admin panel'}
-        </button>
+        <span>Student library</span>
       </footer>
       {toast && (
         <div className="toast" role="status">
@@ -596,87 +644,24 @@ function App() {
   )
 }
 
-function Hero({
-  books,
-  read,
-  details,
-  saved,
-  toggle,
-}: {
-  books: Book[]
-  read: (b: Book) => void
-  details: (b: Book) => void
-  saved: string[]
-  toggle: (id: string) => void
-}) {
-  const [index, at] = useState(0)
-  const i = index % books.length,
-    book = books[i]
-  const touch = useRef<number | null>(null)
-  const step = (d: number) => at((i + d + books.length) % books.length)
+function Pricing({ book }: { book: Book }) {
   return (
-    <section
-      className={'hero slide-' + (i % 3)}
-      aria-label="Featured books"
-      aria-roledescription="carousel"
-      onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
-      onTouchEnd={(e) => {
-        const dx = (touch.current ?? 0) - e.changedTouches[0].clientX
-        if (touch.current !== null && Math.abs(dx) > 55) step(Math.sign(dx))
-        touch.current = null
-      }}
-    >
-      <div className="scenery" />
-      <div className="hero-text" key={book.id} aria-live="polite">
-        <span className="eyebrow">
-          <Sparkles fill="currentColor" />
-          Featured book
-        </span>
-        <h1 className={book.title.length > 22 ? 'long' : ''}>
-          <button onClick={() => details(book)}>{book.title}</button>
-        </h1>
-        <div className="byline">
-          by <strong>{book.author}</strong>
-        </div>
-        <p>{book.description}</p>
-        <div className="actions">
-          <button className="primary" onClick={() => read(book)}>
-            <BookOpen />
-            Read now
-          </button>
-          <Save saved={saved.includes(book.id)} toggle={() => toggle(book.id)} />
-        </div>
-      </div>
-      <button className="display-book" aria-label={'View ' + book.title} onClick={() => details(book)}>
-        <span className="hardback" key={book.id}>
-          <Cover book={book} />
-        </span>
-      </button>
-      {books.length > 1 && (
-        <>
-          <div className="indicators">
-            {books.map((b, j) => (
-              <button
-                key={b.id}
-                aria-label={'Featured book ' + (j + 1)}
-                aria-pressed={i === j}
-                onClick={() => at(j)}
-              />
-            ))}
-          </div>
-          <div className="arrows">
-            <button aria-label="Previous book" className="icon" onClick={() => step(-1)}>
-              <ChevronLeft />
-            </button>
-            <button aria-label="Next book" className="icon" onClick={() => step(1)}>
-              <ChevronRight />
-            </button>
-          </div>
-        </>
+    <div className="pricing">
+      {book.catalogOnly ? (
+        <span className="catalog-label">Catalog only</span>
+      ) : (
+        <span className="free">Free PDF</span>
       )}
-    </section>
+      {book.price && book.priceSource && (
+        <a href={book.priceSource} target="_blank" rel="noreferrer" title="View print listing">
+          {book.priceLabel} {book.price}
+          <ExternalLink />
+        </a>
+      )}
+    </div>
   )
 }
+
 type Filters = { author: string; language: string }
 function Filter({
   books,

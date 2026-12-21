@@ -15,7 +15,10 @@ CREATE TABLE IF NOT EXISTS books (
   drive TEXT UNIQUE, resource TEXT, size REAL,
   featured INTEGER DEFAULT 0 NOT NULL, added INTEGER NOT NULL,
   downloads INTEGER NOT NULL DEFAULT 0, counted INTEGER NOT NULL DEFAULT 0,
-  coverVersion TEXT
+  coverVersion TEXT, objectKey TEXT,
+  catalogOnly INTEGER NOT NULL DEFAULT 0, pages INTEGER,
+  price TEXT, priceSource TEXT, priceLabel TEXT,
+  archived INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS books_added ON books(added DESC);
 CREATE INDEX IF NOT EXISTS books_category ON books(category);

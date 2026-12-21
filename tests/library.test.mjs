@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { api } from '../server/worker.ts'
 import { localDB } from '../scripts/local-db.mjs'
@@ -23,10 +22,14 @@ function library(t) {
     const response = await api(
       new Request('https://test.example/api/' + path, {
         method: data ? 'POST' : 'GET',
-        body: data ? JSON.stringify(data) : undefined,
-        headers: { origin, cookie, 'Content-Type': 'application/json' },
+        body: data instanceof FormData ? data : data ? JSON.stringify(data) : undefined,
+        headers:
+          data instanceof FormData
+            ? { origin, cookie, 'content-length': '512' }
+            : { origin, cookie, 'Content-Type': 'application/json' },
       }),
       db,
+      db.files,
     )
     if (response.headers.has('set-cookie')) {
       assert.match(response.headers.get('set-cookie'), /HttpOnly.*Secure/)
@@ -57,8 +60,8 @@ test('Drive links preserve resource keys and exclude folders and non-Drive URLs'
 test('Catalog is public, administration requires a session and same-origin writes', async (t) => {
   const { call, login, catalog } = library(t)
   const listing = await catalog()
-  assert.equal(listing.books.length, 12)
-  assert.equal(listing.books.filter((b) => b.featured).length, 3)
+  assert.equal(listing.books.length, 0)
+  assert.equal(listing.books.filter((b) => b.featured).length, 0)
   assert.equal((await call('admin')).status, 401)
   assert.equal((await call('save', entry)).status, 401)
   await login()
@@ -75,7 +78,10 @@ test('Admin attempts are limited within a time window', async (t) => {
 test('Publish, update, rename, record downloads, remove cover and delete category', async (t) => {
   const { call, login, catalog } = library(t)
   await login()
-  const cover = readFileSync('public/covers/215.webp')
+  const cover = Buffer.from(
+    'UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoEAAUAAgA0JaACdLoAA5gA/vmTb/+QH/+QH/+QH/8gP+IXeyAwAA==',
+    'base64',
+  )
   const data = 'data:image/webp;base64,' + cover.toString('base64')
   assert.equal((await call('save', { ...entry, confirmed: false })).status, 400)
   assert.equal((await call('save', { ...entry, link: 'unavailable' })).status, 400)
@@ -97,13 +103,13 @@ test('Publish, update, rename, record downloads, remove cover and delete categor
   assert.equal((await call('cover/' + book.id)).status, 404)
   await call('category', { name: 'Other', remove: true })
   assert.equal((await catalog()).categories.includes('Other'), false)
-  assert.equal((await catalog()).books.length, 12)
+  assert.equal((await catalog()).books.length, 0)
 })
 test('Bulk publish is atomic and enforces unique PDF IDs', async (t) => {
   const { call, login, catalog } = library(t)
   await login()
   assert.equal((await call('save', { confirmed: true, books: [entry, entry] })).status, 409)
-  assert.equal((await catalog()).books.length, 12)
+  assert.equal((await catalog()).books.length, 0)
   assert.equal(
     (
       await call('save', {
@@ -113,5 +119,64 @@ test('Bulk publish is atomic and enforces unique PDF IDs', async (t) => {
     ).status,
     200,
   )
-  assert.equal((await catalog()).books.length, 14)
+  assert.equal((await catalog()).books.length, 2)
+})
+test('Catalog entries without files have no PDF, source or download count', async (t) => {
+  const { call, login, catalog } = library(t)
+  await login()
+  const item = { ...entry, link: undefined, catalogOnly: true, pages: 20 }
+  assert.equal((await call('save', item)).status, 200)
+  const [book] = (await catalog()).books
+  assert.equal(book.catalogOnly, 1)
+  assert.equal(book.drive, null)
+  assert.equal(book.pages, 20)
+  assert.equal((await call('pdf/' + book.id)).status, 404)
+  await call('download', { id: book.id })
+  assert.equal((await catalog()).books[0].downloads, 0)
+})
+
+test('Reference prices require a currency and an HTTPS source', async (t) => {
+  const { call, login, catalog } = library(t)
+  await login()
+  const ref = { ...entry, price: '₹250', priceSource: 'https://publisher.example/book' }
+  assert.equal((await call('save', { ...ref, priceSource: '' })).status, 400)
+  assert.equal(
+    (await call('save', { ...ref, priceSource: 'http://publisher.example/book' })).status,
+    400,
+  )
+  assert.equal((await call('save', { ...ref, price: '250' })).status, 400)
+  assert.equal((await call('save', ref)).status, 200)
+  const [book] = (await catalog()).books
+  assert.equal(book.price, '₹250')
+  assert.equal(book.priceLabel, 'Print price')
+  assert.equal(book.priceSource, ref.priceSource)
+})
+
+test('A direct PDF requires permission, survives edits and is removed with its record', async (t) => {
+  const { call, login, catalog } = library(t)
+  const bytes = '%PDF-1.7\nTest document\n%%EOF'
+  const details = { ...entry, link: undefined, pages: 2 }
+  function upload(info = details, content = bytes) {
+    const fd = new FormData()
+    fd.append('details', JSON.stringify(info))
+    fd.append('pdf', new Blob([content], { type: 'application/pdf' }), 'study.pdf')
+    return call('save', fd)
+  }
+  assert.equal((await upload()).status, 401)
+  await login()
+  assert.equal((await upload({ ...details, confirmed: false })).status, 400)
+  assert.equal((await upload(details, 'incomplete PDF data')).status, 400)
+  assert.equal((await upload()).status, 200)
+  const [book] = (await catalog()).books
+  assert.equal(book.pages, 2)
+  assert.equal(book.catalogOnly, 0)
+  assert.equal(book.objectKey, undefined)
+  const route = 'pdf/' + book.id
+  const pdf = await call(route)
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf')
+  assert.equal(await pdf.text(), bytes)
+  assert.equal((await call('save', { ...details, id: book.id, title: 'Other' })).status, 200)
+  assert.equal(await (await call(route)).text(), bytes)
+  assert.equal((await call('remove', { id: book.id })).status, 200)
+  assert.equal((await call(route)).status, 404)
 })

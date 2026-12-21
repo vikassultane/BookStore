@@ -17,7 +17,7 @@ function localApi(server: ViteDevServer | PreviewServer) {
       method: req.method,
       ...(req.method === 'POST' ? { body: Readable.toWeb(req) as ReadableStream, duplex: 'half' } : {}),
     })
-    api(request, db as unknown as D1Database)
+    api(request, db as unknown as D1Database, db.files)
       .then(async (response) => {
         res.writeHead(response.status, Object.fromEntries(response.headers.entries()))
         res.end(Buffer.from(await response.arrayBuffer()))
