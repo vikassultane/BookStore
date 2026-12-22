@@ -17,7 +17,7 @@ export async function driveRange(req: Request, source: Source) {
     !Number.isSafeInteger(start) ||
     !Number.isSafeInteger(end) ||
     end < start ||
-    end - start >= 2 * 1024 * 1024
+    end - start >= 6 * 1024 * 1024
   )
     return failure(416)
 

@@ -14,7 +14,7 @@ Each network can make six submissions per ten-minute window. Retrying the same s
 
 ## Reading
 
-Open **Page bookmarks** inside a hosted or Drive PDF to mark the current page and jump back to any marked page later. Book cards show the last page read on this device. BookStore uses the same PDF.js reader for both sources. Drive PDFs are read in small byte ranges through the site. The file stays in Drive. Reading position, page count and bookmarks are stored in this browser. Replacing the Drive file link starts a separate reading history for that file.
+Open **Page bookmarks** inside a hosted or Drive PDF to mark the current page and jump back to any marked page later. Book cards show the last page read on this device. BookStore uses the same PDF.js reader for both sources. The site requests Drive PDFs in byte ranges. Books up to 20 MiB load in a few parallel requests. For larger books, PDF.js fetches sections as needed. The file stays in Drive. Reading position, page count and bookmarks are stored in this browser. Replacing the Drive file link starts a separate reading history for that file.
 
 ## Publishing
 

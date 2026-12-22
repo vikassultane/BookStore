@@ -140,6 +140,7 @@ function PdfReader({
   const [zoom, setZoom] = useState(1)
   const [size, setSize] = useState(0)
   const [error, setError] = useState(false)
+  const [loaded, setLoaded] = useState(0)
   const [attempt, retry] = useState(0)
   const [text, setText] = useState('')
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -157,9 +158,15 @@ function PdfReader({
       module.GlobalWorkerOptions.workerSrc = worker
       const job = book.drive
         ? (
-            await openDrivePdf(module, '/api/pdf/' + book.id, controller, () => {
-              if (!disposed) setError(true)
-            })
+            await openDrivePdf(
+              module,
+              '/api/pdf/' + book.id,
+              controller,
+              () => {
+                if (!disposed) setError(true)
+              },
+              setLoaded,
+            )
           ).job
         : module.getDocument({ url: pdfUrl(book) })
       if (disposed) {
@@ -260,6 +267,7 @@ function PdfReader({
               <button
                 className="primary"
                 onClick={() => {
+                  setLoaded(0)
                   setError(false)
                   setPdf(null)
                   onReady(0)
@@ -279,7 +287,9 @@ function PdfReader({
             </div>
           </div>
         ) : !pdf ? (
-          <div className="loading">Opening book…</div>
+          <div className="loading" role="status">
+            {loaded > 0 && loaded < 100 ? 'Loading PDF · ' + loaded + '%' : 'Opening book…'}
+          </div>
         ) : (
           <canvas ref={canvas} aria-label={text} />
         )}

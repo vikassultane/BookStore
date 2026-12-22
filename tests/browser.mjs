@@ -28,7 +28,7 @@ async function samplePDF(large = false) {
   )
   doc.fontSize(24).text('Linear Algebra')
   doc.addPage().text('Matrix operations')
-  if (large) doc.file(Buffer.alloc(5 * 1024 * 1024), { name: 'Appendix.bin' })
+  if (large) doc.file(Buffer.alloc(22 * 1024 * 1024), { name: 'Appendix.bin' })
   doc.end()
   return done
 }
@@ -134,14 +134,14 @@ try {
   await page.setViewportSize({ width: 390, height: 815 })
   await click('Add book')
   const driveBytes = await samplePDF(true)
-  assert(driveBytes.length > 5 * 1024 * 1024)
+  assert(driveBytes.length > 22 * 1024 * 1024)
   let bytesSent = 0
   async function drivePart(route) {
     const range = route.request().headers().range
     const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(range)
     const end = Math.min(Number(b) + 1, driveBytes.length)
     const part = driveBytes.subarray(Number(a), end)
-    assert(part.length <= 1024 * 1024)
+    assert(part.length <= 2 * 1024 * 1024)
     bytesSent += part.length
     await route.fulfill({
       status: 206,

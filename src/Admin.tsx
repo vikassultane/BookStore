@@ -447,6 +447,7 @@ function Editor({
         '/api/drive-preview?' + new URLSearchParams({ link: driveUrl(drive, 'view') }),
         controller,
         () => {},
+        (progress) => setReport('Checking PDF · ' + progress + '%'),
       )
       try {
         const doc = await job.promise
@@ -459,6 +460,7 @@ function Editor({
         await job.destroy()
       }
     } catch {
+      setReport('')
       setIssue(
         'Could not read this PDF. Check the Drive link, public viewing and download permissions, then try again.',
       )
