@@ -6,6 +6,8 @@ import { localDB } from '../scripts/local-db.mjs'
 import { driveLink, driveUrl } from '../src/model.ts'
 const drive = '1demo_7890123456789012345678'
 const link = 'https://drive.google.com/file/d/' + drive + '/view?usp=sharing&resourcekey=0-key'
+const sampleCover =
+  'data:image/webp;base64,UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoEAAUAAgA0JaACdLoAA5gA/vmTb/+QH/+QH/+QH/8gP+IXeyAwAA=='
 const entry = {
   title: 'Author’s notes',
   author: 'A reader',
@@ -18,7 +20,7 @@ function library(t) {
     db = localDB(':memory:', key)
   t.after(() => db.close())
   let cookie = ''
-  const call = async (path, data, origin = 'https://test.example') => {
+  const call = async (path, data, origin = 'https://test.example', ip = '192.0.2.1') => {
     const response = await api(
       new Request('https://test.example/api/' + path, {
         method: data ? 'POST' : 'GET',
@@ -26,7 +28,7 @@ function library(t) {
         headers:
           data instanceof FormData
             ? { origin, cookie, 'content-length': '512' }
-            : { origin, cookie, 'Content-Type': 'application/json' },
+            : { origin, cookie, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
       }),
       db,
       db.files,
@@ -78,14 +80,13 @@ test('Admin attempts are limited within a time window', async (t) => {
 test('Publish, update, rename, record downloads, remove cover and delete category', async (t) => {
   const { call, login, catalog } = library(t)
   await login()
-  const cover = Buffer.from(
-    'UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoEAAUAAgA0JaACdLoAA5gA/vmTb/+QH/+QH/+QH/8gP+IXeyAwAA==',
-    'base64',
-  )
-  const data = 'data:image/webp;base64,' + cover.toString('base64')
+  const cover = Buffer.from(sampleCover.split(',')[1], 'base64')
   assert.equal((await call('save', { ...entry, confirmed: false })).status, 400)
   assert.equal((await call('save', { ...entry, link: 'unavailable' })).status, 400)
-  assert.equal((await call('save', { ...entry, cover: data, year: 2010, featured: true })).status, 200)
+  assert.equal(
+    (await call('save', { ...entry, cover: sampleCover, year: 2010, featured: true })).status,
+    200,
+  )
   const book = (await catalog()).books[0]
   assert.equal(book.title, entry.title)
   assert.deepEqual(Buffer.from(await (await call('cover/' + book.id)).arrayBuffer()), cover)
@@ -179,4 +180,123 @@ test('A direct PDF requires permission, survives edits and is removed with its r
   assert.equal(await (await call(route)).text(), bytes)
   assert.equal((await call('remove', { id: book.id })).status, 200)
   assert.equal((await call(route)).status, 404)
+})
+
+const bookRequest = () => ({ title: 'Linear Algebra', requester: 'Anita', clientId: randomUUID() })
+
+test('Readers can submit book requests but only admins can view them and their covers', async (t) => {
+  const { call, login, catalog } = library(t)
+  const form = { ...bookRequest(), author: 'Gilbert Strang', cover: sampleCover }
+  const listing = await catalog()
+  assert.deepEqual(await (await call('requests', form)).json(), { ok: true })
+  assert.equal((await call('requests')).status, 401)
+  assert.deepEqual(await catalog(), listing)
+  await login()
+  const inbox = await call('requests')
+  assert.match(inbox.headers.get('cache-control'), /no-store/)
+  const {
+    requests: [item],
+    total,
+    newCount,
+  } = await inbox.json()
+  assert.equal(total, 1)
+  assert.equal(newCount, 1)
+  assert.equal(item.title, form.title)
+  assert.equal(item.author, form.author)
+  assert.equal(item.requester, form.requester)
+  assert.equal(item.status, 'new')
+  assert.equal(item.hasCover, true)
+  assert.equal(item.cover, undefined)
+  assert(item.created > 0)
+  const imagePath = 'requests/' + item.id + '/cover'
+  const img = await call(imagePath)
+  assert.equal(img.headers.get('content-type'), 'image/webp')
+  assert.match(img.headers.get('cache-control'), /no-store/)
+  assert.equal(
+    'data:image/webp;base64,' + Buffer.from(await img.arrayBuffer()).toString('base64'),
+    sampleCover,
+  )
+  await call('logout', {})
+  assert.equal((await call(imagePath)).status, 401)
+  assert.equal((await call('cover/' + item.id)).status, 404)
+  assert.equal((await call('requests/status', { id: item.id, status: 'closed' })).status, 401)
+})
+
+test('Check request origin, names, lengths, IDs and WebP dimensions before accepting a submission', async (t) => {
+  const { call } = library(t)
+  assert.equal((await call('requests', bookRequest(), 'https://other.example')).status, 403)
+  const wide = Buffer.from(sampleCover.split(',')[1], 'base64')
+  wide.writeUInt16LE(1025, 26)
+  for (const bad of [
+    { title: '   ' },
+    { requester: undefined },
+    { clientId: 'invalid' },
+    { title: 'x'.repeat(181) },
+    { requester: 'a'.repeat(101) },
+    { author: 'b'.repeat(111) },
+    { cover: 'data:image/png;base64,AAAA' },
+    { cover: sampleCover.slice(0, -8) },
+    { cover: 'data:image/webp;base64,' + wide.toString('base64') },
+    { cover: 'data:image/webp;base64,' + 'A'.repeat(190000) },
+  ])
+    assert.equal((await call('requests', { ...bookRequest(), ...bad })).status, 400, Object.keys(bad)[0])
+})
+
+test('Duplicate submissions are free retries and a busy network does not block others', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1800000000000 })
+  const { call, login } = library(t)
+  const first = bookRequest()
+  for (let i = 0; i < 8; i++) assert.equal((await call('requests', first)).status, 200)
+  for (let i = 0; i < 5; i++) assert.equal((await call('requests', bookRequest())).status, 200)
+  assert.equal((await call('requests', bookRequest())).status, 429)
+  assert.equal((await call('requests', first)).status, 200)
+  assert.equal((await call('requests', bookRequest(), undefined, '192.0.2.2')).status, 200)
+  t.mock.timers.tick(601000)
+  assert.equal((await call('requests', bookRequest())).status, 200)
+  await login()
+  assert.equal((await (await call('requests')).json()).total, 8)
+})
+
+test('The inbox paginates newest first and tracks new request counts across searches and status changes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1800000000000 })
+  const { call, login } = library(t)
+  const page = async (params) => await (await call('requests?' + params)).json()
+  for (let i = 1; i <= 21; i++) {
+    t.mock.timers.tick(1000)
+    const form = {
+      ...bookRequest(),
+      title: 'Book ' + i,
+      ...(i === 1 ? { author: 'Sharma', requester: 'Vijay' } : {}),
+    }
+    assert.equal((await call('requests', form, undefined, '192.0.2.' + i)).status, 200)
+  }
+  await login()
+  assert.equal((await (await call('admin')).json()).newCount, 21)
+  const first = await page('status=all&page=1')
+  assert.equal(first.requests.length, 20)
+  assert.equal(first.total, 21)
+  const item = first.requests[0]
+  assert.equal(item.title, 'Book 21')
+  assert.equal(item.author, '')
+  assert.equal(item.hasCover, false)
+  assert.equal((await call('requests/' + item.id + '/cover')).status, 404)
+  const last = await page('page=2')
+  assert.deepEqual(
+    last.requests.map((r) => r.title),
+    ['Book 1'],
+  )
+  for (const q of ['vijay', 'SHARMA', 'book%2021']) assert.equal((await page('q=' + q)).total, 1)
+  const change = (status, id = item.id) => call('requests/status', { id, status })
+  assert.equal((await change('invalid')).status, 400)
+  assert.equal((await change('reviewing', randomUUID())).status, 404)
+  for (const status of ['reviewing', 'fulfilled', 'closed']) {
+    assert.equal((await change(status)).status, 200)
+    const filtered = await page('status=' + status + '&q=21')
+    assert.equal(filtered.total, 1)
+    assert.equal(filtered.requests[0].id, item.id)
+    assert.equal(filtered.requests[0].status, status)
+    assert.equal(filtered.newCount, 20)
+  }
+  assert.equal((await (await call('admin')).json()).newCount, 20)
+  assert.equal((await page('status=new')).total, 20)
 })

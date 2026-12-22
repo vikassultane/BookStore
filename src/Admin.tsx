@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   AlertCircle,
   Check,
@@ -15,9 +15,12 @@ import {
 } from 'lucide-react'
 import { ApiError, Close, Cover, Modal, request } from './common'
 import { driveLink, driveUrl, type Book, type Dashboard, type Catalog } from './model'
+import { compress, encodeCover } from './cover'
 import './admin.css'
+import Inbox from './Inbox'
 
-type Page = 'Books' | 'Categories' | 'Activity'
+const pages = ['Books', 'Requests', 'Categories', 'Activity'] as const
+type Page = (typeof pages)[number]
 type FormMode = Book | 'single' | 'bulk'
 type Send = (action: string, data: unknown) => Promise<void>
 const errorMessage = (e: unknown) =>
@@ -32,6 +35,13 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
   const [form, setForm] = useState<FormMode>()
   const [remove, setRemove] = useState<Book>()
   const [editCat, edit] = useState('')
+  const updateCount = useCallback((newCount: number) => {
+    setSession((s) => (s && newCount !== s.newCount ? { ...s, newCount } : s))
+  }, [])
+  const expired = useCallback(() => {
+    setSession(null)
+    setError('Your session expired. Sign in to continue.')
+  }, [])
   const load = async () => {
     try {
       setSession(await request<Dashboard>('admin'))
@@ -112,7 +122,7 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
       <form className="admin login" onSubmit={signIn}>
         <LockKeyhole />
         <h2>Admin sign in</h2>
-        <p>Manage books and categories with your private admin key.</p>
+        <p>Manage books, requests and categories with your private admin key.</p>
         <label className="field">
           Admin key
           <input type="password" name="key" required autoComplete="current-password" />
@@ -165,51 +175,59 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
           <small>Google Drive links use separate storage</small>
         </div>
       </div>
-      <div className="admin-bar">
-        <div className="actions">
-          {session.folder && (
-            <a className="secondary" target="_blank" href={session.folder} rel="noreferrer">
-              <FolderOpen />
-              Drive folder
-              <ExternalLink />
-            </a>
-          )}
-          <button className="secondary" onClick={() => open('bulk')}>
-            <ListPlus />
-            Bulk add
+      <div className="tabs admin-tabs" role="group" aria-label="Library management">
+        {pages.map((p) => (
+          <button
+            aria-pressed={page === p}
+            key={p}
+            onClick={() => {
+              setPage(p)
+              setStatus('')
+              setError('')
+            }}
+          >
+            {p}
+            {p === 'Requests' && session.newCount > 0 && (
+              <span
+                className="inbox-count"
+                aria-hidden="true"
+                title={session.newCount + ' new requests'}
+              >
+                {session.newCount > 99 ? '99+' : session.newCount}
+              </span>
+            )}
           </button>
-          <button className="primary" onClick={() => open('single')}>
-            <Plus />
-            Add book
-          </button>
-        </div>
+        ))}
       </div>
-      <div className="admin-bar">
-        <div className="tabs">
-          {(['Books', 'Categories', 'Activity'] as Page[]).map((p) => (
-            <button
-              aria-pressed={page === p}
-              key={p}
-              onClick={() => {
-                setPage(p)
-                setStatus('')
-                setError('')
-              }}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-        {page === 'Books' && (
+      {page === 'Books' && (
+        <div className="admin-bar book-tools">
           <input
             type="search"
             className="box-input"
+            aria-label="Find a book"
             placeholder="Find a book"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
-        )}
-      </div>
+          <div className="actions">
+            {session.folder && (
+              <a className="secondary" target="_blank" href={session.folder} rel="noreferrer">
+                <FolderOpen />
+                Drive folder
+                <ExternalLink />
+              </a>
+            )}
+            <button className="secondary" onClick={() => open('bulk')}>
+              <ListPlus />
+              Bulk add
+            </button>
+            <button className="primary" onClick={() => open('single')}>
+              <Plus />
+              Add book
+            </button>
+          </div>
+        </div>
+      )}
       {status && (
         <div className="success" role="status">
           <Check />
@@ -254,6 +272,8 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
             </div>
           )}
         </div>
+      ) : page === 'Requests' ? (
+        <Inbox updateCount={updateCount} expired={expired} />
       ) : page === 'Categories' ? (
         <>
           <form
@@ -375,11 +395,7 @@ async function firstPage(file: File) {
     canvas.width = viewport.width
     canvas.height = viewport.height
     await page.render({ canvas, viewport }).promise
-    const result = canvas.toDataURL('image/webp', 0.78)
-    return {
-      pages: pdf.numPages,
-      cover: result.length < 190000 ? result : canvas.toDataURL('image/webp', 0.52),
-    }
+    return { pages: pdf.numPages, cover: await encodeCover(canvas) }
   } catch {
     throw Error('Could not read this PDF. Use a complete, unencrypted file.')
   } finally {
@@ -387,22 +403,6 @@ async function firstPage(file: File) {
   }
 }
 
-async function compress(file: File) {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10000000)
-    throw Error('Choose a JPEG, PNG or WebP under 10 MB.')
-  const image = await createImageBitmap(file)
-  const scale = Math.min(440 / image.width, 660 / image.height, 1)
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.round(image.width * scale)
-  canvas.height = Math.round(image.height * scale)
-  canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height)
-  image.close()
-  for (const quality of [0.86, 0.7, 0.55]) {
-    const result = canvas.toDataURL('image/webp', quality)
-    if (result.length < 190000) return result
-  }
-  throw Error('Choose a smaller cover image.')
-}
 function Editor({
   mode,
   categories,

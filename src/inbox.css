@@ -1,0 +1,214 @@
+.inbox-tools,
+.inbox-meta,
+.inbox-saved,
+.inbox-by span,
+.inbox-pages {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.inbox-tools .search {
+  margin: 0 auto 0 0;
+  width: min(360px, 100%);
+  min-width: 0;
+  border-radius: 9px;
+  background: var(--panel);
+}
+.inbox-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.inbox-select select {
+  appearance: none;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  height: 42px;
+  padding: 0 38px 0 15px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.inbox-select select:disabled {
+  cursor: wait;
+}
+.inbox-select svg {
+  pointer-events: none;
+  position: absolute;
+  width: 16px;
+  right: 12px;
+}
+.inbox-select option {
+  background: var(--panel);
+  color: var(--ink);
+}
+.inbox-meta {
+  scroll-margin-top: 80px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 500;
+  margin: 16px 0 12px;
+  color: var(--faint);
+}
+.inbox-saved {
+  color: var(--accent);
+  gap: 5px;
+}
+.inbox-item {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1.5fr) minmax(0, 1fr) auto;
+  gap: 17px;
+  align-items: center;
+  padding: 15px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.inbox-thumb {
+  width: 100%;
+  aspect-ratio: 3/4;
+  border-radius: 6px;
+  color: var(--accent);
+  background: var(--wash);
+  display: grid;
+  place-items: center;
+}
+.inbox-thumb img {
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  border-radius: inherit;
+}
+button.inbox-thumb {
+  cursor: zoom-in;
+  box-shadow: 0 2px 6px #0f224022;
+}
+button.inbox-thumb:hover {
+  transform: translateY(-2px);
+}
+.inbox-title,
+.inbox-by {
+  display: grid;
+  gap: 4px;
+  line-height: 1.4;
+}
+.inbox-title b {
+  letter-spacing: -0.02em;
+}
+.inbox-by {
+  font-size: 14px;
+  color: var(--text);
+}
+.inbox-by span {
+  gap: 6px;
+  font-weight: 600;
+}
+.inbox-by svg {
+  width: 15px;
+  color: var(--faint);
+}
+.inbox-by time,
+.inbox-title small {
+  font-size: 13px;
+  color: var(--faint);
+}
+.inbox-item .inbox-select {
+  background: var(--wash);
+  color: var(--text);
+  border-radius: 9px;
+}
+.inbox-item .inbox-select select {
+  border-color: transparent;
+  background: transparent;
+  width: 132px;
+  padding-left: 26px;
+  font-size: 13px;
+}
+.inbox-item .inbox-select:before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  left: 12px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.inbox-item [data-status='new'] {
+  color: var(--accent);
+  background: var(--pale);
+}
+.inbox-item [data-status='reviewing'] {
+  color: light-dark(#895000, #ffc966);
+  background: light-dark(#fff4dc, #433018);
+}
+.inbox-item [data-status='fulfilled'] {
+  color: light-dark(#06705c, #8ce5cf);
+  background: light-dark(#e4f7f1, #133d37);
+}
+.inbox-pages {
+  justify-content: center;
+  font-size: 14px;
+  gap: 18px;
+  margin-top: 24px;
+}
+.inbox-preview h3 {
+  overflow-wrap: anywhere;
+  margin-right: 32px;
+}
+.inbox-preview small {
+  overflow-wrap: anywhere;
+}
+.inbox-preview img {
+  max-height: 62dvh;
+  object-fit: contain;
+  margin-top: 18px;
+}
+@media (max-width: 700px) {
+  .inbox-tools {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .inbox-tools .search {
+    width: 100%;
+    grid-column: 1/-1;
+  }
+  .inbox-tools select {
+    width: 100%;
+  }
+  .inbox-item {
+    grid-template-columns: 50px minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 14px;
+  }
+  .inbox-title {
+    grid-column: 2/-1;
+    font-size: 15px;
+  }
+  .inbox-by {
+    grid-column: 1/3;
+    font-size: 13px;
+  }
+  .inbox-by time {
+    font-size: 12px;
+  }
+  .inbox-item .inbox-select select {
+    width: 117px;
+    padding-right: 23px;
+    padding-left: 22px;
+  }
+  .inbox-item .inbox-select:before {
+    left: 9px;
+  }
+  .inbox-item .inbox-select svg {
+    right: 7px;
+  }
+  .inbox .warning {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}

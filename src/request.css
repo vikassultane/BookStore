@@ -1,0 +1,226 @@
+.book-request {
+  width: min(94vw, 495px);
+  max-height: 94dvh;
+  overscroll-behavior: contain;
+}
+.book-request .inside {
+  padding: 30px 32px;
+}
+.book-request h2 {
+  font-size: 28px;
+}
+.book-request .request-title {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-right: 23px;
+}
+.request-symbol {
+  width: 44px;
+  height: 44px;
+  background: var(--pale);
+  color: var(--accent);
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.request-symbol svg,
+.pick-cover svg {
+  width: 23px;
+  height: 23px;
+}
+.book-request p {
+  font-size: 15px;
+  color: var(--faint);
+  line-height: 1.5;
+  margin-top: 10px;
+}
+.book-request fieldset {
+  padding: 0;
+  margin: 0;
+  border: none;
+  min-width: 0;
+}
+.book-request .field {
+  margin-top: 16px;
+  gap: 6px;
+}
+.book-request small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--faint);
+}
+.book-request input[hidden] {
+  display: none;
+}
+.book-request .field input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--pale);
+}
+.book-request .field input::placeholder {
+  color: var(--faint);
+  opacity: 0.82;
+}
+.request-thumbnail,
+.pick-cover {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: 11px;
+  border: 1px dashed var(--line);
+  background: var(--bg);
+  min-height: 84px;
+  padding: 9px 15px;
+}
+.pick-cover {
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+.pick-cover svg,
+.pick-cover strong,
+.request-thumbnail span button {
+  color: var(--accent);
+  font-weight: 650;
+}
+.pick-cover small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.pick-cover:hover,
+.pick-cover.dragging {
+  border-color: var(--accent);
+  background: var(--pale);
+}
+.pick-cover > * {
+  pointer-events: none;
+}
+.request-thumbnail {
+  border-style: solid;
+}
+.request-thumbnail img {
+  width: 48px;
+  height: 65px;
+  object-fit: contain;
+}
+.request-thumbnail span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.request-thumbnail span button {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.request-privacy {
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--faint);
+  margin-top: 14px;
+}
+.request-privacy svg {
+  width: 15px;
+  height: 15px;
+}
+.book-request p[role='alert'] {
+  color: var(--danger);
+  font-weight: 500;
+  font-size: 14px;
+  margin-top: 6px;
+}
+.book-request .primary {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 18px;
+  font-size: 15px;
+}
+.book-request .primary svg {
+  width: 17px;
+}
+.request-sent {
+  text-align: center;
+  padding: 12px 5px;
+  overflow-wrap: anywhere;
+}
+.request-sent h2:focus {
+  outline: none;
+}
+.request-sent .request-symbol {
+  margin: 0 auto 18px;
+  background: #d9f6eb;
+  color: #047654;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+}
+.request-sent .request-symbol svg {
+  width: 28px;
+  height: 28px;
+}
+.request-sent strong {
+  color: var(--text);
+}
+.request-sent .primary {
+  margin-top: 24px;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .book-request .spin {
+    animation: turn 1s linear infinite;
+  }
+}
+@media (max-width: 520px), (max-height: 710px) {
+  .book-request .inside {
+    padding: 22px;
+  }
+  .book-request .request-symbol {
+    width: 37px;
+    height: 37px;
+  }
+  .book-request h2 {
+    font-size: 24px;
+  }
+  .book-request .field {
+    margin-top: 12px;
+  }
+  .request-privacy {
+    font-size: 12px;
+  }
+  .book-request .primary {
+    margin-top: 14px;
+  }
+  .request-thumbnail,
+  .pick-cover {
+    padding: 6px 10px;
+    min-height: 68px;
+    gap: 10px;
+  }
+  .drag-text {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .book-request .request-title .request-symbol {
+    display: none;
+  }
+  .book-request .inside {
+    padding: 18px 15px;
+  }
+  .book-request h2 {
+    font-size: 22px;
+  }
+}

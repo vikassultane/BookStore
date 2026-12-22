@@ -19,6 +19,7 @@ export async function request<T = unknown>(path: string, data?: unknown): Promis
           headers: data instanceof FormData ? undefined : { 'Content-Type': 'application/json' },
           body: data instanceof FormData ? data : JSON.stringify(data),
           keepalive: path === 'download',
+          signal: path === 'requests' ? AbortSignal.timeout(30000) : undefined,
         },
   )
   if (!res.headers.get('content-type')?.includes('application/json'))
@@ -68,6 +69,8 @@ export function Modal({
       className={kind}
       ref={ref}
       onCancel={(e) => {
+        // Escape should dismiss just the topmost dialog, e.g. page bookmarks.
+        e.stopPropagation()
         e.preventDefault()
         close()
       }}

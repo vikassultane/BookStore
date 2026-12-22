@@ -39,19 +39,130 @@ function field(v: unknown, label: string, max: number, required = true) {
     throw new BadRequest('Check ' + label + ' (up to ' + max + ' characters).')
   return s
 }
-function validCover(input: unknown) {
+// Check a visitor's thumbnail before storing it. Accept one bounded, static WebP
+// frame, with the optional alpha and colour chunks produced by browsers.
+function staticThumbnail(bytes: string) {
+  const uint = (at: number, length: number) => {
+    let value = 0
+    for (let i = length - 1; i >= 0; i--) value = value * 256 + bytes.charCodeAt(at + i)
+    return value
+  }
+  if (uint(4, 4) + 8 !== bytes.length) return false
+  const fits = (width: number, height: number) =>
+    width > 0 && width <= 1024 && height > 0 && height <= 1024
+  let offset = 12
+  while (offset + 8 < bytes.length) {
+    const type = bytes.slice(offset, offset + 4)
+    const size = uint(offset + 4, 4)
+    const start = offset + 8
+    offset = start + size + (size % 2)
+    if (!size || offset > bytes.length) return false
+    if (type === 'VP8 ') {
+      return (
+        offset === bytes.length &&
+        size > 10 &&
+        uint(start + 3, 3) === 0x2a019d &&
+        fits(uint(start + 6, 2), uint(start + 8, 2))
+      )
+    }
+    if (type === 'VP8L') {
+      const dimensions = uint(start + 1, 4)
+      return (
+        offset === bytes.length &&
+        size > 5 &&
+        bytes.charCodeAt(start) === 0x2f &&
+        fits((dimensions & 0x3fff) + 1, ((dimensions >>> 14) & 0x3fff) + 1)
+      )
+    }
+    if (type === 'VP8X') {
+      if (
+        start !== 20 ||
+        size !== 10 ||
+        bytes.charCodeAt(start) & 2 ||
+        !fits(1 + uint(start + 4, 3), 1 + uint(start + 7, 3))
+      )
+        return false
+    } else if (type !== 'ALPH' && type !== 'ICCP') return false
+  }
+  return false
+}
+function validCover(input: unknown, thumbnail = false) {
   if (typeof input !== 'string' || !input.startsWith('data:image/webp;base64,') || input.length > 190000)
     throw new BadRequest('Choose a smaller cover image.')
-  const data = input.split(',')[1]
+  const data = input.slice('data:image/webp;base64,'.length)
   let buf
   try {
     buf = atob(data)
   } catch {
     throw new BadRequest('Invalid cover.')
   }
-  if (buf.slice(0, 4) !== 'RIFF' || buf.slice(8, 15) !== 'WEBPVP8')
+  if (
+    buf.slice(0, 4) !== 'RIFF' ||
+    buf.slice(8, 15) !== 'WEBPVP8' ||
+    (thumbnail && !staticThumbnail(buf))
+  )
     throw new BadRequest('Invalid cover.')
   return data
+}
+
+function coverImage(img: string | null, isPrivate: boolean) {
+  if (!img) return json({ error: 'No cover.' }, 404)
+  const data = atob(img)
+  const bytes = new Uint8Array(data.length)
+  for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i)
+  return new Response(bytes, {
+    headers: {
+      'Content-Type': 'image/webp',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': isPrivate ? 'private, no-store' : 'public, max-age=3600',
+      ...(isPrivate ? { 'Cross-Origin-Resource-Policy': 'same-origin' } : {}),
+    },
+  })
+}
+
+const requestStatuses = ['new', 'reviewing', 'fulfilled', 'closed']
+const requestWindow = 10 * 60 * 1000
+const requestLimit = 6
+const requestPageSize = 20
+
+function submission(body: Record<string, unknown>) {
+  const clientId = field(body.clientId, 'request ID', 36).toLowerCase()
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(clientId))
+    throw new BadRequest('Invalid request ID.')
+  if (body.author != null && typeof body.author !== 'string') throw new BadRequest('Check the author.')
+  return {
+    clientId,
+    title: field(body.title, 'book name', 180),
+    author: field(body.author, 'author', 110, false),
+    requester: field(body.requester, 'your name', 100),
+    cover: body.cover == null || body.cover === '' ? null : validCover(body.cover, true),
+  }
+}
+
+function inboxFilter(params: URLSearchParams) {
+  const page = Number(params.get('page') ?? '1')
+  if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(page * requestPageSize))
+    throw new BadRequest('Invalid page.')
+  const status = params.get('status') || 'all'
+  const search = field(params.get('q'), 'search', 180, false)
+  const terms = [],
+    args = []
+  if (status !== 'all') {
+    if (!requestStatuses.includes(status)) throw new BadRequest('Invalid request status.')
+    terms.push('status=?')
+    args.push(status)
+  }
+  if (search) {
+    terms.push(
+      '(instr(lower(title),lower(?)) OR instr(lower(author),lower(?)) OR instr(lower(requester),lower(?)))',
+    )
+    args.push(search, search, search)
+  }
+  return {
+    where: terms.length ? ' WHERE ' + terms.join(' AND ') : '',
+    args,
+    offset: (page - 1) * requestPageSize,
+  }
 }
 async function readBody(req: Request) {
   if (!/^application\/json(?:;|$)/i.test(req.headers.get('Content-Type') || ''))
@@ -155,6 +266,7 @@ export async function api(req: Request, db: D1Database, files?: FileStore) {
       return args.length ? stmt.bind(...args) : stmt
     }
     const audit = (entry: string) => query('INSERT INTO activity(time,entry) VALUES(?,?)', now, entry)
+    const newRequests = () => query("SELECT count(*) AS newCount FROM book_requests WHERE status='new'")
     if (req.method === 'GET' && path === '/catalog') {
       const [books, categories] = await db.batch([
         query(
@@ -174,17 +286,7 @@ export async function api(req: Request, db: D1Database, files?: FileStore) {
       const img = await query('SELECT image FROM covers WHERE id=?', path.slice(7)).first<string>(
         'image',
       )
-      if (!img) return json({ error: 'No cover.' }, 404)
-      return new Response(
-        Uint8Array.from(atob(img), (c) => c.charCodeAt(0)),
-        {
-          headers: {
-            'Content-Type': 'image/webp',
-            'X-Content-Type-Options': 'nosniff',
-            'Cache-Control': 'public, max-age=3600',
-          },
-        },
-      )
+      return coverImage(img, false)
     }
     if ((req.method === 'GET' || req.method === 'HEAD') && /^\/pdf\/[\w-]+$/.test(path)) {
       const book = await query(
@@ -218,6 +320,55 @@ export async function api(req: Request, db: D1Database, files?: FileStore) {
     const multipart =
       write && path === '/save' && req.headers.get('content-type')?.startsWith('multipart/form-data;')
     let body = write && !multipart ? await readBody(req) : {}
+    if (write && path === '/requests') {
+      const { clientId, title, requester, author, cover } = submission(body)
+      const slot = Math.floor(now / requestWindow)
+      const expires = (slot + 1) * requestWindow
+      const bucket = await digest(
+        'requests|' + slot + '|' + (req.headers.get('CF-Connecting-IP') || 'local'),
+      )
+      // D1 runs the batch as one transaction. A retry using the original client ID
+      // neither creates a second submission nor consumes another rate-limit slot.
+      const batch = await db.batch([
+        query('DELETE FROM attempts WHERE until<=?', now),
+        query(
+          `INSERT INTO attempts(ip,count,until)
+                 SELECT ?,1,? WHERE NOT EXISTS(SELECT 1 FROM book_requests WHERE clientId=?)
+               ON CONFLICT(ip) DO UPDATE SET count=count+1 WHERE count<=?`,
+          bucket,
+          expires,
+          clientId,
+          requestLimit,
+        ),
+        query(
+          `INSERT INTO book_requests(id,clientId,title,requester,author,cover,created)
+                 SELECT ?,?,?,?,?,?,? WHERE (SELECT count FROM attempts WHERE ip=?)<=?
+               ON CONFLICT(clientId) DO NOTHING`,
+          crypto.randomUUID(),
+          clientId,
+          title,
+          requester,
+          author,
+          cover,
+          now,
+          bucket,
+          requestLimit,
+        ),
+        query('SELECT 1 FROM book_requests WHERE clientId=?', clientId),
+      ])
+      if (!batch[3].results.length) {
+        const seconds = Math.ceil((expires - now) / 1000)
+        return json(
+          {
+            error:
+              'Too many requests from this network. Try again in ' + Math.ceil(seconds / 60) + ' min.',
+          },
+          429,
+          { 'Retry-After': String(seconds) },
+        )
+      }
+      return json({ ok: true })
+    }
     if (write && path === '/download') {
       const id = field(body.id, 'book', 50)
       // Count link clicks, with a per-title cooldown to coalesce immediate retries.
@@ -265,9 +416,55 @@ export async function api(req: Request, db: D1Database, files?: FileStore) {
     )
       throw new BadRequest('Sign in to manage the library.', 401)
     if (req.method === 'GET' && path === '/admin') {
-      const activity = await query('SELECT time,entry FROM activity ORDER BY time DESC LIMIT 20').all()
-      const folder = await query("SELECT value FROM settings WHERE name='driveFolder'").first('value')
-      return json({ activity: activity.results, folder })
+      const [activity, folder, counts] = await db.batch<Record<string, unknown>>([
+        query('SELECT time,entry FROM activity ORDER BY time DESC LIMIT 20'),
+        query("SELECT value FROM settings WHERE name='driveFolder'"),
+        newRequests(),
+      ])
+      return json({
+        activity: activity.results,
+        folder: folder.results[0]?.value ?? null,
+        newCount: counts.results[0].newCount,
+      })
+    }
+    if (req.method === 'GET' && path === '/requests') {
+      const { where, args, offset } = inboxFilter(url.searchParams)
+      const [rows, count, counts] = await db.batch<Record<string, unknown>>([
+        query(
+          `SELECT id,title,author,requester,created,status,cover IS NOT NULL AS hasCover
+               FROM book_requests${where} ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?`,
+          ...args,
+          requestPageSize,
+          offset,
+        ),
+        query('SELECT count(*) AS total FROM book_requests' + where, ...args),
+        newRequests(),
+      ])
+      return json({
+        requests: rows.results.map((r) => ({ ...r, hasCover: !!r.hasCover })),
+        total: count.results[0].total,
+        newCount: counts.results[0].newCount,
+      })
+    }
+    const requestImage = path.match(/^\/requests\/([\w-]+)\/cover$/)
+    if (req.method === 'GET' && requestImage) {
+      const image = await query(
+        'SELECT cover FROM book_requests WHERE id=?',
+        requestImage[1],
+      ).first<string>('cover')
+      return coverImage(image, true)
+    }
+    if (write && path === '/requests/status') {
+      const id = field(body.id, 'request ID', 36)
+      const status = field(body.status, 'status', 12)
+      if (!requestStatuses.includes(status)) throw new BadRequest('Invalid request status.')
+      const changed = await query(
+        'UPDATE book_requests SET status=? WHERE id=? RETURNING id',
+        status,
+        id,
+      ).first()
+      if (!changed) throw new BadRequest('Request not found.', 404)
+      return json({ ok: true })
     }
     if (write && path === '/logout') {
       await db.batch([query('DELETE FROM sessions WHERE hash=?', hash), audit('Signed out')])

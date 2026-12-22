@@ -2,6 +2,10 @@ import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } fro
 import { createRoot } from 'react-dom/client'
 import {
   BookOpen,
+  BookPlus,
+  ArrowUpRight,
+  Plus,
+  ArrowRight,
   Bookmark,
   ChevronDown,
   Search,
@@ -33,6 +37,7 @@ import {
 import { type Book, type Catalog } from './model'
 import { Cover, Close, DownloadBook, Modal, Save, request, useLocal } from './common'
 import './style.css'
+import BookRequest from './BookRequest'
 
 const Reader = lazy(() => import('./Reader'))
 const Admin = lazy(() => import('./Admin'))
@@ -71,6 +76,7 @@ function App() {
   const [sort, setSort] = useState(sorts[0])
   const [layout, setLayout] = useLocal('layout', 'grid')
   const [search, setSearch] = useState('')
+  const [requestTitle, setRequestTitle] = useState<string | null>(null)
   const [details, showDetails] = useState<Book | null>(null)
   const [reading, setReading] = useState<Book | null>(null)
   const [admin, setAdmin] = useState(false)
@@ -156,6 +162,7 @@ function App() {
   useEffect(() => setLimit(24), [category, sort, search, filter, route, available])
   const reset = () => {
     setAdmin(false)
+    setRequestTitle(null)
     setAvailable(false)
     setFilter({ author: '', language: '' })
     setSearch('')
@@ -210,6 +217,10 @@ function App() {
     return found
   }, [catalog, route, saved, recent, category, filter, sort, search, available])
   const toggleMenu = (key: string) => setMenu(menu === key ? '' : key)
+  const suggest = () => {
+    setMenu('')
+    setRequestTitle(search.trim())
+  }
   const themeButton = (
     <button
       onClick={() => setDark(!dark)}
@@ -283,6 +294,13 @@ function App() {
                 </button>
               </nav>
               <div className="spacer" />
+              <button className="primary nav-request" aria-label="Request a book" onClick={suggest}>
+                <BookPlus className="full-action" />
+                <Plus className="short-action" />
+                <span>
+                  Request<span className="full-action"> a book</span>
+                </span>
+              </button>
             </>
           )}
           {themeButton}
@@ -370,7 +388,15 @@ function App() {
               </section>
               <section id="browse" className="browse">
                 <div className="toolbar">
-                  <h2>{library ? 'My Library' : search ? 'Search results' : 'Browse books'}</h2>
+                  <h2>
+                    {library ? 'My Library' : search ? 'Search results' : 'Browse books'}
+                    <span className="result-count" aria-live="polite" aria-atomic="true">
+                      {visible.length}
+                      <span className="visually-hidden">
+                        {visible.length === 1 ? ' book' : ' books'}
+                      </span>
+                    </span>
+                  </h2>
                   <div className="tools">
                     <button
                       className={'secondary filters ' + (activeFilters ? 'on' : '')}
@@ -503,6 +529,9 @@ function App() {
                         onClick={() => showDetails(book)}
                       >
                         <Cover book={book} />
+                        {!book.drive && !book.catalogOnly && recent.includes(book.id) && (
+                          <PageProgress book={book} />
+                        )}
                       </button>
                       <div className="book-copy">
                         <div className="subject">{book.category}</div>
@@ -510,12 +539,17 @@ function App() {
                           <button onClick={() => showDetails(book)}>{book.title}</button>
                         </div>
                         <p>{book.author}</p>
+                        <div className="book-facts">
+                          <span>{book.language}</span>
+                          {book.pages && <span>{book.pages} pages</span>}
+                          {book.size && !book.catalogOnly && <span>{book.size} MB</span>}
+                        </div>
                         {layout === 'list' && <p className="summary">{book.description}</p>}
                         <Pricing book={book} />
                         <div className="actions">
                           {book.catalogOnly ? (
                             <button className="secondary" onClick={() => showDetails(book)}>
-                              View details
+                              View details <ArrowUpRight />
                             </button>
                           ) : (
                             <>
@@ -558,15 +592,38 @@ function App() {
                             : 'Tap the bookmark on a book to save it on this device.'
                           : 'New books will appear here once published.'}
                     </p>
-                    {(library || filtered) && (
-                      <button className="primary" onClick={() => (filtered ? reset() : go('/'))}>
-                        {filtered ? 'Clear filters' : 'Explore books'}
-                      </button>
-                    )}
+                    <div className="actions">
+                      {(library || filtered) && (
+                        <button
+                          className={library ? 'primary' : 'secondary'}
+                          onClick={() => (filtered ? reset() : go('/'))}
+                        >
+                          {filtered ? 'Clear filters' : 'Explore books'}
+                        </button>
+                      )}
+                      {!library && (
+                        <button className="primary" onClick={suggest}>
+                          <BookPlus />
+                          Request a book
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
                 {library && !!visible.length && <p className="local-note">Saved on this device</p>}
               </section>
+              {!library && !!visible.length && (
+                <section className="suggestion">
+                  <img width="138" height="94" alt="" src="/study.svg" />
+                  <div>
+                    <h3>Can’t find a book?</h3>
+                    <p>Suggest a title for the campus library.</p>
+                  </div>
+                  <button className="secondary" onClick={suggest}>
+                    Request a book <ArrowRight />
+                  </button>
+                </section>
+              )}
               {showFilter && (
                 <Filter
                   books={books}
@@ -634,6 +691,9 @@ function App() {
         {brand}
         <span>Student library</span>
       </footer>
+      {requestTitle !== null && !admin && (
+        <BookRequest initialTitle={requestTitle} close={() => setRequestTitle(null)} />
+      )}
       {toast && (
         <div className="toast" role="status">
           <BookOpenCheck />
@@ -641,6 +701,24 @@ function App() {
         </div>
       )}
     </>
+  )
+}
+
+function PageProgress({ book }: { book: Book }) {
+  let page = 0
+  try {
+    page = Number(localStorage.getItem('bookstore:page:' + book.id))
+  } catch {
+    return null
+  }
+  if (!book.pages || !Number.isInteger(page) || page < 2 || page > book.pages) return null
+  return (
+    <span className="reading-progress">
+      <span>
+        Page {page} of {book.pages}
+      </span>
+      <progress value={page} max={book.pages} />
+    </span>
   )
 }
 

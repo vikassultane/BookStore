@@ -209,3 +209,111 @@
 .field [type='file'] {
   white-space: normal;
 }
+
+.admin-tabs {
+  gap: 26px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 20px;
+  color: var(--text);
+}
+.admin-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  min-height: 44px;
+  font-weight: 550;
+}
+.admin-tabs button:hover {
+  color: var(--accent);
+}
+.inbox-count {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  padding: 0 5px;
+  min-width: 20px;
+  border-radius: 12px;
+  background: var(--button-color);
+  color: white;
+  text-align: center;
+}
+@media (max-width: 700px) {
+  .admin:not(.login) {
+    margin-top: 20px;
+  }
+  .admin .stats {
+    gap: 7px;
+    margin-bottom: 14px;
+  }
+  .admin .stats > div {
+    display: grid;
+    align-items: center;
+    padding: 10px 13px;
+    column-gap: 10px;
+    margin: 0;
+    border-radius: 11px;
+  }
+  .admin .stats strong {
+    grid-area: 1/2/3;
+    justify-self: end;
+    font-size: 18px;
+    margin: 0;
+  }
+  .admin .stats span {
+    font-size: 14px;
+  }
+  .admin .stats small {
+    font-size: 12px;
+  }
+  .admin-tabs {
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .admin-tabs button {
+    gap: 4px;
+    font-size: 14px;
+  }
+  .admin .book-tools {
+    margin: 14px 0;
+    gap: 10px;
+  }
+  .admin .book-tools .actions {
+    width: 100%;
+  }
+  .admin .book-tools .actions > * {
+    flex: 1;
+    padding: 0 8px;
+  }
+  .admin .book-tools a svg:last-child {
+    display: none;
+  }
+}
+@media (max-width: 405px) {
+  .admin-tabs button {
+    font-size: 13px;
+  }
+  .admin-tabs {
+    gap: 4px;
+  }
+  .admin .book-tools svg {
+    display: none;
+  }
+  .inbox-count {
+    line-height: 18px;
+    min-width: 18px;
+    font-size: 11px;
+    padding: 0 4px;
+  }
+}
+@media (max-width: 350px) {
+  .admin-tabs button {
+    font-size: 12px;
+    gap: 2px;
+  }
+  .admin-bar h2 {
+    font-size: 24px;
+  }
+}

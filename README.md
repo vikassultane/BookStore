@@ -4,6 +4,18 @@
 
 BookStore helps college students and researchers find study materials, read PDFs and save a personal reading list. The website supports subject, author and language filters, text search, grid and list views, and a dark theme. Bookmarks, reading history and the last page of each hosted PDF stay in the reader's browser.
 
+## Request a book
+
+Visitors choose **Request a book**, enter the book name and their name and press **Send request**. Author and cover image are optional. Starting from a search with no matches fills in the title. The browser converts a JPG, PNG or WebP of up to 10 MB into a small WebP preview. The request and thumbnail stay in D1 and require an admin session to view. They never appear in the public catalog.
+
+The **Requests** tab shows a count of new submissions. Search by book, author or requester. Open a cover to enlarge it. Use **New**, **Reviewing**, **Fulfilled** and **Closed** to track progress. The inbox lists 20 requests per page, refreshes while open and has a manual refresh button. Changing status does not publish a book or message the requester.
+
+Each network can make six submissions per ten-minute window. Retrying the same submission from an open form uses the same request ID to avoid duplicates.
+
+## Reading
+
+Open **Page bookmarks** inside a directly hosted PDF to mark the current page and jump back to any marked page later. Book cards show the last page read on this device. Drive previews use Google's own reader.
+
 ## Publishing
 
 Sign in with the private library key to manage books and subjects. Only share documents and artwork you have permission to publish.
@@ -43,7 +55,7 @@ Browser tests run in an isolated in-memory catalog. Set `CHROMIUM_PATH` if Chrom
 
 1. Connect the repository with production branch `main`, build command `npm run build` and output directory `dist`.
 2. Bind a D1 database as `DB` and Workers KV as `FILES`. Use separate data stores for any writable preview environments.
-3. For a fresh database, run [server/schema.sql](server/schema.sql). For a database created by the original release, apply [server/migrate-v2.sql](server/migrate-v2.sql) once instead. This archives the original starter records.
+3. For a fresh database, run [server/schema.sql](server/schema.sql). For a database created by the original release, apply [server/migrate-v2.sql](server/migrate-v2.sql) once instead. This archives the original starter records. On any existing database without the request inbox, run [server/migrate-v3.sql](server/migrate-v3.sql) before deploying the updated app. It adds the private requests table and indexes and can be safely repeated.
 4. In D1's `settings` table, store the lowercase hexadecimal SHA-256 digest of a randomly generated 32-byte, base64url-encoded admin key under `adminHash`. Keep the plaintext key private. Set `driveFolder` to the owner’s Drive folder URL.
 5. Deploy after binding the services. The build bundles [server/worker.ts](server/worker.ts) into `dist/_worker.js`. The previous site forwards visitors to the campus library.
 

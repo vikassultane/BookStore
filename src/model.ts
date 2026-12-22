@@ -25,6 +25,7 @@ export interface Catalog {
 }
 export interface Dashboard {
   folder: string
+  newCount: number
   activity: { time: number; entry: string }[]
 }
 

@@ -1,7 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, ExternalLink, Minus, Plus, X } from 'lucide-react'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import {
+  BookMarked,
+  BookmarkPlus,
+  BookmarkCheck,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Minus,
+  Plus,
+  X,
+} from 'lucide-react'
 import { driveUrl, pdfUrl, type Book } from './model'
-import { DownloadBook, Modal, Save, useLocal } from './common'
+import { Close, DownloadBook, Modal, Save, useLocal } from './common'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import './reader.css'
 
@@ -16,6 +27,8 @@ export default function Reader({
   toggle: () => void
   close: () => void
 }) {
+  const [page, setPage] = useLocal('page:' + book.id, 1)
+  const [length, setLength] = useState(0)
   return (
     <Modal label={'Reading ' + book.title} kind="reader" close={close}>
       <div className="reader-top">
@@ -26,6 +39,7 @@ export default function Reader({
           <b>{book.title}</b>
           <small>{book.author}</small>
         </div>
+        {length > 0 && <PageBookmarks id={book.id} page={page} length={length} jump={setPage} />}
         <Save saved={saved} toggle={toggle} />
         {book.drive && (
           <a
@@ -44,14 +58,86 @@ export default function Reader({
       {book.drive ? (
         <iframe title={book.title} src={driveUrl(book, 'preview')} allowFullScreen />
       ) : (
-        <PdfReader book={book} />
+        <PdfReader book={book} page={page} setPage={setPage} onReady={setLength} />
       )}
     </Modal>
   )
 }
-function PdfReader({ book }: { book: Book }) {
+function PageBookmarks({
+  id,
+  page,
+  length,
+  jump,
+}: {
+  id: string
+  page: number
+  length: number
+  jump: (n: number) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [saved, setSaved] = useLocal<number[]>('marks:' + id, [])
+  const pages = saved.filter((n) => Number.isInteger(n) && n > 0 && n <= length)
+  const marked = pages.includes(page)
+  const close = () => setOpen(false)
+  return (
+    <>
+      <button
+        className={'icon page-marks' + (marked ? ' marked' : '')}
+        aria-label="Page bookmarks"
+        title="Page bookmarks"
+        onClick={() => setOpen(true)}
+      >
+        <BookMarked />
+        {pages.length > 0 && <small>{pages.length > 99 ? '99+' : pages.length}</small>}
+      </button>
+      {open && (
+        <Modal label="Page bookmarks" kind="marks-modal" close={close}>
+          <Close close={close} />
+          <h3>Page bookmarks</h3>
+          <p>Saved in this browser for this book.</p>
+          <button
+            className={marked ? 'secondary' : 'primary'}
+            onClick={() =>
+              setSaved(marked ? pages.filter((n) => n !== page) : [...pages, page].sort((a, b) => a - b))
+            }
+          >
+            {marked ? <BookmarkCheck /> : <BookmarkPlus />}
+            {marked ? 'Remove bookmark from page ' : 'Bookmark page '}
+            {page}
+          </button>
+          {pages.length > 0 && (
+            <div className="mark-list">
+              {pages.map((n) => (
+                <button
+                  key={n}
+                  aria-current={page === n ? 'page' : undefined}
+                  onClick={() => {
+                    jump(n)
+                    close()
+                  }}
+                >
+                  Page {n} {n === page ? <small>Current page</small> : <ArrowRight />}
+                </button>
+              ))}
+            </div>
+          )}
+        </Modal>
+      )}
+    </>
+  )
+}
+function PdfReader({
+  book,
+  page,
+  setPage,
+  onReady,
+}: {
+  book: Book
+  page: number
+  setPage: Dispatch<SetStateAction<number>>
+  onReady: (n: number) => void
+}) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
-  const [page, setPage] = useLocal('page:' + book.id, 1)
   const [zoom, setZoom] = useState(1)
   const [size, setSize] = useState(0)
   const [error, setError] = useState(false)
@@ -76,6 +162,7 @@ function PdfReader({ book }: { book: Book }) {
       if (!disposed) {
         setPage((n) => Math.min(doc.numPages, Math.max(1, n)))
         setPdf(doc)
+        onReady(doc.numPages)
       }
     }
     load().catch(() => {
@@ -90,7 +177,7 @@ function PdfReader({ book }: { book: Book }) {
       disposed = true
       dispose()
     }
-  }, [book])
+  }, [book, onReady, setPage])
   useEffect(() => {
     if (!pdf || !size) return
     let disposed = false,
@@ -123,7 +210,8 @@ function PdfReader({ book }: { book: Book }) {
   }, [pdf, page, zoom, size])
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.target instanceof HTMLInputElement || !pdf) return
+      if (e.target instanceof HTMLInputElement || !pdf || document.querySelector('.marks-modal[open]'))
+        return
       if (e.key === 'ArrowLeft') setPage((p) => Math.max(1, p - 1))
       if (e.key === 'ArrowRight') setPage((p) => Math.min(pdf.numPages, p + 1))
     }
@@ -132,6 +220,14 @@ function PdfReader({ book }: { book: Book }) {
   }, [pdf])
   return (
     <>
+      {pdf && !error && (
+        <progress
+          className="pdf-progress"
+          aria-label="Reading progress"
+          value={page}
+          max={pdf.numPages}
+        />
+      )}
       <div className="viewer" ref={viewer}>
         {error ? (
           <div className="empty">

@@ -4,7 +4,7 @@
   height: 95dvh;
   max-height: 100dvh;
 }
-.reader .inside {
+.reader > .inside {
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -41,12 +41,12 @@
 }
 .viewer {
   overflow: auto;
-  background: #d9ded9;
+  background: #e1e7f1;
   padding: 14px;
   overscroll-behavior: contain;
 }
 .dark .viewer {
-  background: #0e1511;
+  background: #0b1220;
 }
 .viewer canvas {
   display: block;
@@ -97,5 +97,103 @@
   }
   .reader-controls .divider {
     margin: 0 5px;
+  }
+}
+.reader .page-marks {
+  position: relative;
+}
+.page-marks.marked {
+  color: var(--accent);
+  background: var(--pale);
+}
+.page-marks small {
+  position: absolute;
+  right: 0;
+  top: 2px;
+  color: white;
+  background: var(--button-color);
+  font:
+    600 10px/15px 'DM Sans',
+    sans-serif;
+  min-width: 15px;
+  border-radius: 10px;
+  padding: 0 3px;
+  text-align: center;
+}
+.marks-modal {
+  width: min(92vw, 406px);
+  max-height: 82dvh;
+}
+.marks-modal > .inside {
+  padding: 30px 25px;
+}
+.marks-modal h3 {
+  margin-right: 30px;
+}
+.marks-modal p {
+  margin: 6px 0 20px;
+  font-size: 14px;
+  color: var(--faint);
+}
+.marks-modal .primary,
+.marks-modal .secondary {
+  width: 100%;
+  padding: 0 8px;
+}
+.mark-list {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  max-height: 42dvh;
+  overflow: auto;
+}
+.mark-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 8px;
+  padding: 11px 13px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.mark-list button[aria-current],
+.mark-list button:hover {
+  background: var(--pale);
+  color: var(--accent);
+}
+.mark-list small {
+  font-size: 12px;
+}
+.pdf-progress {
+  width: 100%;
+  height: 3px;
+  appearance: none;
+  border: none;
+  color: var(--accent);
+  background: var(--line);
+}
+.pdf-progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.pdf-progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.pdf-progress::-webkit-progress-value {
+  background: var(--accent);
+}
+@media (max-width: 375px) {
+  .marks-modal > .inside {
+    padding: 28px 16px;
+  }
+  .reader-controls {
+    padding: 7px 4px;
+    gap: 1px;
+    font-size: 13px;
+  }
+  .reader-controls .icon {
+    width: 32px;
+  }
+  .reader-controls input {
+    width: 46px;
   }
 }
