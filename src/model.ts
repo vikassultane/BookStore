@@ -64,3 +64,17 @@ export function driveUrl(
 export const pdfUrl = (b: Book) => (b.drive ? driveUrl(b, 'download') : '/api/pdf/' + b.id)
 export const coverUrl = (b: Book) =>
   b.coverVersion ? '/api/cover/' + b.id + '?v=' + b.coverVersion : null
+
+// A replaced Drive link may point to a different edition with different pagination.
+export const readingKey = (book: Book) => (book.drive ? book.id + '@' + book.drive : book.id)
+export function pageTotal(book: Book) {
+  if (book.drive) {
+    try {
+      const total = Number(localStorage.getItem('bookstore:length:' + readingKey(book)))
+      if (Number.isSafeInteger(total) && total > 0) return total
+    } catch {
+      /* browser storage unavailable */
+    }
+  }
+  return book.pages
+}

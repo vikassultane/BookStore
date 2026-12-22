@@ -20,7 +20,7 @@ function library(t) {
     db = localDB(':memory:', key)
   t.after(() => db.close())
   let cookie = ''
-  const call = async (path, data, origin = 'https://test.example', ip = '192.0.2.1') => {
+  const call = async (path, data, origin = 'https://test.example', ip = '192.0.2.1', range) => {
     const response = await api(
       new Request('https://test.example/api/' + path, {
         method: data ? 'POST' : 'GET',
@@ -28,7 +28,13 @@ function library(t) {
         headers:
           data instanceof FormData
             ? { origin, cookie, 'content-length': '512' }
-            : { origin, cookie, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+            : {
+                origin,
+                cookie,
+                'Content-Type': 'application/json',
+                'CF-Connecting-IP': ip,
+                ...(range ? { Range: range } : {}),
+              },
       }),
       db,
       db.files,
@@ -299,4 +305,51 @@ test('The inbox paginates newest first and tracks new request counts across sear
   }
   assert.equal((await (await call('admin')).json()).newCount, 20)
   assert.equal((await page('status=new')).total, 20)
+})
+test('Drive reader streams only a published file or a signed-in preview, with bounded ranges', async (t) => {
+  const { call, login, catalog } = library(t)
+  const preview = 'drive-preview?' + new URLSearchParams({ link })
+  assert.equal((await call(preview)).status, 401)
+  await login()
+  assert.equal((await call('save', entry)).status, 200)
+  const [book] = (await catalog()).books
+  const endpoint = 'pdf/' + book.id
+  let response = () =>
+    new Response(new Uint8Array(8), {
+      status: 206,
+      headers: {
+        'content-type': 'application/octet-stream',
+        'content-range': 'bytes 4-11/256',
+        'content-length': '8',
+      },
+    })
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(url.origin, 'https://drive.usercontent.google.com')
+    assert.equal(url.searchParams.get('id'), drive)
+    assert.equal(url.searchParams.get('resourcekey'), '0-key')
+    assert.equal(opts.headers.Range, 'bytes=4-11')
+    assert.equal(opts.headers.Cookie, undefined)
+    assert.equal(opts.redirect, 'manual')
+    return response()
+  })
+  assert.equal((await call(preview, undefined, undefined, undefined, 'bytes=4-11')).status, 206)
+  await call('logout', {})
+  assert.equal((await call(endpoint)).status, 416)
+  const range = (r) => call(endpoint, undefined, undefined, undefined, r)
+  for (const invalid of ['bytes=1-0', 'bytes=1-2,4-5', 'bytes=0-99999999'])
+    assert.equal((await range(invalid)).status, 416)
+  assert.equal(fetchMock.mock.callCount(), 1)
+  const content = await range('bytes=4-11')
+  assert.equal(content.status, 206)
+  assert.equal(content.headers.get('content-range'), 'bytes 4-11/256')
+  assert.equal(content.headers.get('content-type'), 'application/pdf')
+  assert.equal((await content.arrayBuffer()).byteLength, 8)
+  response = () => new Response('Access required', { headers: { 'content-type': 'text/html' } })
+  assert.equal((await range('bytes=4-11')).status, 502)
+  response = () =>
+    new Response(new Uint8Array(8), {
+      status: 206,
+      headers: { 'content-type': 'application/pdf', 'content-range': 'bytes 0-7/256' },
+    })
+  assert.equal((await range('bytes=4-11')).status, 502)
 })

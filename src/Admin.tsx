@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { ApiError, Close, Cover, Modal, request } from './common'
 import { driveLink, driveUrl, type Book, type Dashboard, type Catalog } from './model'
+import { openDrivePdf } from './drivePdf'
 import { compress, encodeCover } from './cover'
 import './admin.css'
 import Inbox from './Inbox'
@@ -425,9 +426,51 @@ function Editor({
   const [issue, setIssue] = useState('')
   const [processing, process] = useState(false)
   const drive = driveLink(link)
+  const [checking, setChecking] = useState(false)
+  const [report, setReport] = useState('')
+  const [pages, setPages] = useState(String(book?.pages ?? ''))
+  const [size, setSize] = useState(String(book?.size ?? ''))
+  async function checkPdf() {
+    if (!drive) return
+    setChecking(true)
+    setReport('')
+    setIssue('')
+    const controller = new AbortController()
+    try {
+      const [module, { default: worker }] = await Promise.all([
+        import('pdfjs-dist'),
+        import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+      ])
+      module.GlobalWorkerOptions.workerSrc = worker
+      const { job, length } = await openDrivePdf(
+        module,
+        '/api/drive-preview?' + new URLSearchParams({ link: driveUrl(drive, 'view') }),
+        controller,
+        () => {},
+      )
+      try {
+        const doc = await job.promise
+        await doc.getPage(1)
+        const mb = Math.max(0.001, Number((length / 1000000).toFixed(3)))
+        setPages(String(doc.numPages))
+        setSize(String(mb))
+        setReport('Reader ready · ' + doc.numPages + ' pages · ' + mb + ' MB')
+      } finally {
+        await job.destroy()
+      }
+    } catch {
+      setIssue(
+        'Could not read this PDF. Check the Drive link, public viewing and download permissions, then try again.',
+      )
+    } finally {
+      controller.abort()
+      setChecking(false)
+    }
+  }
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setIssue('')
+    if (checking) return
     process(true)
     const fd = new FormData(e.currentTarget)
     try {
@@ -477,7 +520,12 @@ function Editor({
       <h2>{book ? 'Edit book' : bulk ? 'Bulk add' : 'Add a book'}</h2>
       {!book && !bulk && (
         <div className="tabs source">
-          <button type="button" aria-pressed={direct} onClick={() => setDirect(true)}>
+          <button
+            type="button"
+            aria-pressed={direct}
+            disabled={checking}
+            onClick={() => setDirect(true)}
+          >
             Upload PDF
           </button>
           <button type="button" aria-pressed={!direct} onClick={() => setDirect(false)}>
@@ -526,24 +574,47 @@ function Editor({
       ) : (
         <>
           {!direct && (!book || book.drive) && (
-            <label className="field">
-              Google Drive PDF link
+            <div className="field">
+              <label htmlFor="drive-link">Google Drive PDF link</label>
               <input
                 type="url"
+                id="drive-link"
+                disabled={checking}
                 name="link"
                 placeholder="https://drive.google.com/file/d/…"
                 required
                 value={link}
-                onChange={(e) => setLink(e.target.value)}
+                onChange={(e) => {
+                  setLink(e.target.value)
+                  setReport('')
+                  setIssue('')
+                  setPages('')
+                  setSize('')
+                }}
               />
               {drive ? (
-                <a target="_blank" href={driveUrl(drive, 'preview')} rel="noreferrer">
-                  Preview PDF in Drive ↗
-                </a>
+                <>
+                  <div className="actions">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={checking || busy || processing}
+                      onClick={checkPdf}
+                    >
+                      {checking ? 'Checking…' : 'Check PDF'}
+                    </button>
+                    <a target="_blank" href={driveUrl(drive, 'view')} rel="noreferrer">
+                      Open in Drive ↗
+                    </a>
+                  </div>
+                  <small role="status">
+                    {report || 'Check the link to fill in the page count and file size.'}
+                  </small>
+                </>
               ) : (
-                link && <small>Use a Drive file link, not a folder link.</small>
+                link && <small>Paste a link to one PDF in the folder.</small>
               )}
-            </label>
+            </div>
           )}
           <div className="pairs">
             <label className="field">
@@ -591,7 +662,8 @@ function Editor({
                   type="number"
                   min={0.001}
                   step="any"
-                  defaultValue={book?.size ?? ''}
+                  value={size}
+                  onChange={(e) => setSize(e.target.value)}
                 />
               </label>
             )}
@@ -600,7 +672,14 @@ function Editor({
             {!direct && (
               <label className="field">
                 Pages
-                <input name="pages" type="number" min="1" max="99999" defaultValue={book?.pages ?? ''} />
+                <input
+                  name="pages"
+                  type="number"
+                  min="1"
+                  max="99999"
+                  value={pages}
+                  onChange={(e) => setPages(e.target.value)}
+                />
               </label>
             )}
             <label className="field">
@@ -648,7 +727,12 @@ function Editor({
       )}
       <button
         className="primary"
-        disabled={processing || busy || (!direct && !bulk && (!book || book.drive !== null) && !drive)}
+        disabled={
+          checking ||
+          processing ||
+          busy ||
+          (!direct && !bulk && (!book || book.drive !== null) && !drive)
+        }
       >
         {processing ? 'Saving…' : book ? 'Save changes' : bulk ? 'Publish books' : 'Publish book'}
       </button>

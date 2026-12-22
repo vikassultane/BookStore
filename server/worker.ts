@@ -1,3 +1,4 @@
+import { driveRange } from './drive.ts'
 import type { D1Database } from '@cloudflare/workers-types'
 import { driveLink, type Book } from '../src/model.ts'
 
@@ -290,9 +291,18 @@ export async function api(req: Request, db: D1Database, files?: FileStore) {
     }
     if ((req.method === 'GET' || req.method === 'HEAD') && /^\/pdf\/[\w-]+$/.test(path)) {
       const book = await query(
-        'SELECT objectKey,title FROM books WHERE id=? AND archived=0 AND catalogOnly=0',
+        'SELECT objectKey,title,drive,resource FROM books WHERE id=? AND archived=0 AND catalogOnly=0',
         path.slice(5),
-      ).first<{ title: string; objectKey: string | null }>()
+      ).first<{
+        title: string
+        objectKey: string | null
+        drive: string | null
+        resource: string | null
+      }>()
+      if (book?.drive) {
+        if (req.method !== 'GET') return json({ error: 'Use a range request.' }, 405)
+        return await driveRange(req, { drive: book.drive, resource: book.resource })
+      }
       const key = book?.objectKey
       if (!key) return json({ error: 'PDF not found.' }, 404)
       const data = await files?.get(key, 'arrayBuffer')
@@ -415,6 +425,11 @@ export async function api(req: Request, db: D1Database, files?: FileStore) {
       !(await query('SELECT 1 FROM sessions WHERE hash=? AND expires>?', hash, now).first())
     )
       throw new BadRequest('Sign in to manage the library.', 401)
+    if (req.method === 'GET' && path === '/drive-preview') {
+      const source = driveLink(url.searchParams.get('link') || '')
+      if (!source) throw new BadRequest('Select a Drive PDF.')
+      return await driveRange(req, source)
+    }
     if (req.method === 'GET' && path === '/admin') {
       const [activity, folder, counts] = await db.batch<Record<string, unknown>>([
         query('SELECT time,entry FROM activity ORDER BY time DESC LIMIT 20'),

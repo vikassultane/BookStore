@@ -32,7 +32,6 @@
 .reader-name small {
   color: var(--faint);
 }
-.reader iframe,
 .viewer {
   width: 100%;
   border: 0;
@@ -196,4 +195,11 @@
   .reader-controls input {
     width: 46px;
   }
+}
+
+.viewer .empty {
+  max-width: 480px;
+  margin: 0 auto;
+  line-height: 1.55;
+  color: var(--text);
 }

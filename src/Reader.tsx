@@ -11,7 +11,8 @@ import {
   Plus,
   X,
 } from 'lucide-react'
-import { driveUrl, pdfUrl, type Book } from './model'
+import { openDrivePdf } from './drivePdf'
+import { driveUrl, pdfUrl, readingKey, type Book } from './model'
 import { Close, DownloadBook, Modal, Save, useLocal } from './common'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import './reader.css'
@@ -27,7 +28,7 @@ export default function Reader({
   toggle: () => void
   close: () => void
 }) {
-  const [page, setPage] = useLocal('page:' + book.id, 1)
+  const [page, setPage] = useLocal('page:' + readingKey(book), 1)
   const [length, setLength] = useState(0)
   return (
     <Modal label={'Reading ' + book.title} kind="reader" close={close}>
@@ -39,7 +40,9 @@ export default function Reader({
           <b>{book.title}</b>
           <small>{book.author}</small>
         </div>
-        {length > 0 && <PageBookmarks id={book.id} page={page} length={length} jump={setPage} />}
+        {length > 0 && (
+          <PageBookmarks id={readingKey(book)} page={page} length={length} jump={setPage} />
+        )}
         <Save saved={saved} toggle={toggle} />
         {book.drive && (
           <a
@@ -55,11 +58,7 @@ export default function Reader({
         )}
         <DownloadBook book={book} compact />
       </div>
-      {book.drive ? (
-        <iframe title={book.title} src={driveUrl(book, 'preview')} allowFullScreen />
-      ) : (
-        <PdfReader book={book} page={page} setPage={setPage} onReady={setLength} />
-      )}
+      <PdfReader book={book} page={page} setPage={setPage} onReady={setLength} />
     </Modal>
   )
 }
@@ -141,10 +140,12 @@ function PdfReader({
   const [zoom, setZoom] = useState(1)
   const [size, setSize] = useState(0)
   const [error, setError] = useState(false)
+  const [attempt, retry] = useState(0)
   const [text, setText] = useState('')
   const canvas = useRef<HTMLCanvasElement>(null)
   const viewer = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    const controller = new AbortController()
     let disposed = false,
       dispose = () => {}
     async function load() {
@@ -154,7 +155,17 @@ function PdfReader({
       ])
       if (disposed) return
       module.GlobalWorkerOptions.workerSrc = worker
-      const job = module.getDocument({ url: pdfUrl(book) })
+      const job = book.drive
+        ? (
+            await openDrivePdf(module, '/api/pdf/' + book.id, controller, () => {
+              if (!disposed) setError(true)
+            })
+          ).job
+        : module.getDocument({ url: pdfUrl(book) })
+      if (disposed) {
+        void job.destroy()
+        return
+      }
       dispose = () => {
         void job.destroy()
       }
@@ -163,6 +174,13 @@ function PdfReader({
         setPage((n) => Math.min(doc.numPages, Math.max(1, n)))
         setPdf(doc)
         onReady(doc.numPages)
+        if (book.drive) {
+          try {
+            localStorage.setItem('bookstore:length:' + readingKey(book), String(doc.numPages))
+          } catch {
+            /* Private browsing */
+          }
+        }
       }
     }
     load().catch(() => {
@@ -173,13 +191,14 @@ function PdfReader({
     )
     observer.observe(viewer.current!)
     return () => {
+      controller.abort()
       observer.disconnect()
       disposed = true
       dispose()
     }
-  }, [book, onReady, setPage])
+  }, [book, onReady, setPage, attempt])
   useEffect(() => {
-    if (!pdf || !size) return
+    if (!pdf || !size || error) return
     let disposed = false,
       cancel = () => {}
     async function show(doc: PDFDocumentProxy) {
@@ -207,7 +226,7 @@ function PdfReader({
       disposed = true
       cancel()
     }
-  }, [pdf, page, zoom, size])
+  }, [pdf, page, zoom, size, error])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.target instanceof HTMLInputElement || !pdf || document.querySelector('.marks-modal[open]'))
@@ -231,10 +250,33 @@ function PdfReader({
       <div className="viewer" ref={viewer}>
         {error ? (
           <div className="empty">
-            Couldn’t render this page.{' '}
-            <a className="primary" href={pdfUrl(book)} target="_blank" rel="noreferrer">
-              Open PDF
-            </a>
+            <h3>Couldn’t open this page</h3>
+            <p>
+              {book.drive
+                ? 'Drive may be limiting downloads or the file may no longer be public. Try again or open it in Drive.'
+                : 'Check your connection and try again.'}
+            </p>
+            <div className="actions">
+              <button
+                className="primary"
+                onClick={() => {
+                  setError(false)
+                  setPdf(null)
+                  onReady(0)
+                  retry((n) => n + 1)
+                }}
+              >
+                Try again
+              </button>
+              <a
+                className="secondary"
+                href={book.drive ? driveUrl(book, 'view') : pdfUrl(book)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {book.drive ? 'Open in Drive' : 'Open PDF'}
+              </a>
+            </div>
           </div>
         ) : !pdf ? (
           <div className="loading">Opening book…</div>

@@ -14,14 +14,14 @@ Each network can make six submissions per ten-minute window. Retrying the same s
 
 ## Reading
 
-Open **Page bookmarks** inside a directly hosted PDF to mark the current page and jump back to any marked page later. Book cards show the last page read on this device. Drive previews use Google's own reader.
+Open **Page bookmarks** inside a hosted or Drive PDF to mark the current page and jump back to any marked page later. Book cards show the last page read on this device. BookStore uses the same PDF.js reader for both sources. Drive PDFs are read in small byte ranges through the site. The file stays in Drive. Reading position, page count and bookmarks are stored in this browser. Replacing the Drive file link starts a separate reading history for that file.
 
 ## Publishing
 
 Sign in with the private library key to manage books and subjects. Only share documents and artwork you have permission to publish.
 
 - **Upload PDF** accepts one PDF up to 20 MiB. BookStore renders its first page as a cover and counts the pages in the browser. You can supply your own JPEG, PNG or WebP cover. PDF.js runs the online reader.
-- **Google Drive** supports larger files and collections. Share each PDF as a viewer with anyone who has the link, allow downloading and test the link in a private window. Paste the file link into the book form. The folder can stay private. Google controls preview availability, traffic limits and download prompts.
+- **Google Drive** supports larger files and collections. Share each PDF as a viewer with anyone who has the link, allow downloading and test the link in a private window. Paste the file link into the book form. Use **Check PDF** to verify the link and fill in page count and size. Only published file links appear in the library. Folder contents are never automatically published. Google controls availability, traffic limits and download prompts. If Google restricts access, readers can retry or open the original file in Drive.
 - **Bulk add** accepts 1–20 Drive links at a time. Paste one row per book using tabs or vertical bars. The final three fields are optional. You can edit covers afterwards.
 
 ```text

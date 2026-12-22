@@ -19,8 +19,8 @@ const button = (name, root = page) => root.getByRole('button', { name, exact: tr
 const click = (name, root = page) => button(name, root).click()
 const dialog = page.locator('dialog')
 const visible = async (selector) => page.locator(selector).first().waitFor({ state: 'visible' })
-async function samplePDF() {
-  const doc = new PDFDocument({ size: 'A5' })
+async function samplePDF(large = false) {
+  const doc = new PDFDocument({ size: 'A5', compress: !large })
   const parts = []
   doc.on('data', (chunk) => parts.push(chunk))
   const done = new Promise((resolve, reject) =>
@@ -28,6 +28,7 @@ async function samplePDF() {
   )
   doc.fontSize(24).text('Linear Algebra')
   doc.addPage().text('Matrix operations')
+  if (large) doc.file(Buffer.alloc(5 * 1024 * 1024), { name: 'Appendix.bin' })
   doc.end()
   return done
 }
@@ -132,10 +133,33 @@ try {
   console.log('Hidden sign-in, direct upload, automatic cover and book edits passed.')
   await page.setViewportSize({ width: 390, height: 815 })
   await click('Add book')
+  const driveBytes = await samplePDF(true)
+  assert(driveBytes.length > 5 * 1024 * 1024)
+  let bytesSent = 0
+  async function drivePart(route) {
+    const range = route.request().headers().range
+    const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(range)
+    const end = Math.min(Number(b) + 1, driveBytes.length)
+    const part = driveBytes.subarray(Number(a), end)
+    assert(part.length <= 1024 * 1024)
+    bytesSent += part.length
+    await route.fulfill({
+      status: 206,
+      headers: {
+        'content-type': 'application/pdf',
+        'content-range': 'bytes ' + a + '-' + (end - 1) + '/' + driveBytes.length,
+      },
+      body: part,
+    })
+  }
+  await page.route('**/api/drive-preview?*', drivePart)
   await click('Google Drive', dialog)
   await page
     .getByLabel('Google Drive PDF link')
     .fill('https://drive.google.com/file/d/1exampleFile1234567890/view')
+  await click('Check PDF', dialog)
+  await dialog.getByText(/Reader ready/).waitFor()
+  assert.equal(await dialog.getByLabel('Pages', { exact: true }).inputValue(), '2')
   await fill('Title', 'Example')
   await fill('Author', 'A Reader')
   await fill('Category', 'Engineering')
@@ -159,6 +183,37 @@ try {
   await visible('.book')
   assert.equal(await page.locator('.book').count(), 3)
   console.log('Mobile administration, Drive publishing and sign out passed.')
+  const driveBook = (await (await page.request.get(base + 'api/catalog')).json()).books.find(
+    (b) => b.title === 'First',
+  )
+  const driveCard = page.locator('.book').filter({ hasText: 'First' })
+  const path = '**/api/pdf/' + driveBook.id
+  bytesSent = 0
+  await page.route(path, drivePart)
+  await click('Read now', driveCard)
+  await visible('canvas[aria-label*="Linear Algebra"]')
+  assert.equal(await page.locator('iframe').count(), 0)
+  await click('Next page')
+  await visible('canvas[aria-label*="Matrix operations"]')
+  await click('Page bookmarks')
+  await click('Bookmark page 2')
+  await click('Close', page.locator('.marks-modal'))
+  await click('Close reader')
+  assert(bytesSent < driveBytes.length)
+  await page.reload()
+  await driveCard.getByText('Page 2 of 2').waitFor()
+  await click('Read now', driveCard)
+  await visible('canvas[aria-label*="Matrix operations"]')
+  await click('Page bookmarks')
+  await button('Remove bookmark from page 2').waitFor()
+  await click('Close', page.locator('.marks-modal'))
+  await click('Close reader')
+  await page.route(path, (route) => route.fulfill({ status: 502, body: 'Not available' }), { times: 1 })
+  await click('Read now', driveCard)
+  await click('Try again')
+  await visible('canvas[aria-label*="Matrix operations"]')
+  await click('Close reader')
+  console.log('Drive preview, range loading, resume, cover progress, bookmarks and retry passed.')
   for (const width of [320, 390, 600, 768, 900, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 830 })
     assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth))

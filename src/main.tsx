@@ -34,7 +34,7 @@ import {
   BookOpenCheck,
   type LucideIcon,
 } from 'lucide-react'
-import { type Book, type Catalog } from './model'
+import { type Book, type Catalog, readingKey, pageTotal } from './model'
 import { Cover, Close, DownloadBook, Modal, Save, request, useLocal } from './common'
 import './style.css'
 import BookRequest from './BookRequest'
@@ -529,9 +529,7 @@ function App() {
                         onClick={() => showDetails(book)}
                       >
                         <Cover book={book} />
-                        {!book.drive && !book.catalogOnly && recent.includes(book.id) && (
-                          <PageProgress book={book} />
-                        )}
+                        {!book.catalogOnly && recent.includes(book.id) && <PageProgress book={book} />}
                       </button>
                       <div className="book-copy">
                         <div className="subject">{book.category}</div>
@@ -541,7 +539,7 @@ function App() {
                         <p>{book.author}</p>
                         <div className="book-facts">
                           <span>{book.language}</span>
-                          {book.pages && <span>{book.pages} pages</span>}
+                          {pageTotal(book) && <span>{pageTotal(book)} pages</span>}
                           {book.size && !book.catalogOnly && <span>{book.size} MB</span>}
                         </div>
                         {layout === 'list' && <p className="summary">{book.description}</p>}
@@ -644,7 +642,7 @@ function App() {
                       <Globe2 />
                       {details.language}
                       {details.year && <> · {details.year}</>}
-                      {details.pages && <> · {details.pages} pages</>}
+                      {pageTotal(details) && <> · {pageTotal(details)} pages</>}
                       {!details.catalogOnly && ' · PDF'}
                       {details.size ? ' · ' + details.size + ' MB' : ''}
                     </div>
@@ -705,19 +703,20 @@ function App() {
 }
 
 function PageProgress({ book }: { book: Book }) {
+  const total = pageTotal(book)
   let page = 0
   try {
-    page = Number(localStorage.getItem('bookstore:page:' + book.id))
+    page = Number(localStorage.getItem('bookstore:page:' + readingKey(book)))
   } catch {
     return null
   }
-  if (!book.pages || !Number.isInteger(page) || page < 2 || page > book.pages) return null
+  if (!total || !Number.isInteger(page) || page < 2 || page > total) return null
   return (
     <span className="reading-progress">
       <span>
-        Page {page} of {book.pages}
+        Page {page} of {total}
       </span>
-      <progress value={page} max={book.pages} />
+      <progress value={page} max={total} />
     </span>
   )
 }
