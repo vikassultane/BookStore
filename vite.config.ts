@@ -1,5 +1,6 @@
 import { defineConfig, type ViteDevServer, type PreviewServer } from 'vite'
 import react from '@vitejs/plugin-react'
+import { fileURLToPath } from 'node:url'
 import { Readable } from 'node:stream'
 import { devDB } from './scripts/local-db.mjs'
 import { api } from './server/worker.ts'
@@ -27,6 +28,14 @@ function localApi(server: ViteDevServer | PreviewServer) {
 }
 
 export default defineConfig({
+  build: {
+    rolldownOptions: {
+      input: {
+        library: fileURLToPath(new URL('./index.html', import.meta.url)),
+        studio: fileURLToPath(new URL('./studio/index.html', import.meta.url)),
+      },
+    },
+  },
   plugins: [
     react(),
     { name: 'bookstore-local-api', configureServer: localApi, configurePreviewServer: localApi },

@@ -641,10 +641,19 @@ export default {
       url.hostname === 'bookstore-vikas.pages.dev' ||
       url.hostname.endsWith('.bookstore-vikas.pages.dev')
     ) {
-      const next = ['/library', '/recent'].includes(url.pathname) ? url.pathname : '/'
+      const next = ['/library', '/recent', '/bookmarks'].includes(url.pathname) ? url.pathname : '/'
       return Response.redirect('https://studybookstore.pages.dev' + next, 302)
     }
     if (/^\/admin\/?$/.test(url.pathname)) return Response.redirect(url.origin + '/', 302)
+    if (['/studio', '/studio/index.html'].includes(url.pathname))
+      return Response.redirect(url.origin + '/studio/', 302)
+    if (url.pathname === '/studio/') {
+      const response = await env.ASSETS.fetch(request)
+      const headers = new Headers(response.headers)
+      headers.set('Cache-Control', 'private, no-store')
+      headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive')
+      return new Response(response.body, { status: response.status, headers })
+    }
     return url.pathname.startsWith('/api/') ? api(request, env.DB, env.FILES) : env.ASSETS.fetch(request)
   },
 }

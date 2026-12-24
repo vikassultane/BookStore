@@ -2,7 +2,7 @@
 
 [Visit the campus library](https://studybookstore.pages.dev)
 
-BookStore helps college students and researchers find study materials, read PDFs and save a personal reading list. The website supports subject, author and language filters, text search, grid and list views, and a dark theme. Bookmarks, reading history and the last page of each hosted PDF stay in the reader's browser.
+BookStore helps college students and researchers find study materials, read PDFs and save a personal reading list. The website supports subject, author and language filters, text search, grid and list views, and a dark theme. The customer library and the administration console use separate pages and JavaScript entry points. Readers can use the library without an account.
 
 ## Request a book
 
@@ -14,11 +14,13 @@ Each network can make six submissions per ten-minute window. Retrying the same s
 
 ## Reading
 
+**My Library** has Saved, Recent and Bookmarks tabs. **Resume** opens the last unfinished book at the saved page. The Bookmarks tab links directly to marked pages, including books that have not been added to Saved. The reading list and progress stay in the current browser on this device.
+
 Open **Page bookmarks** inside a hosted or Drive PDF to mark the current page and jump back to any marked page later. Book cards show the last page read on this device. BookStore uses the same PDF.js reader for both sources. The site requests Drive PDFs in byte ranges. Books up to 20 MiB load in a few parallel requests. For larger books, PDF.js fetches sections as needed. The file stays in Drive. Reading position, page count and bookmarks are stored in this browser. Replacing the Drive file link starts a separate reading history for that file.
 
 ## Publishing
 
-Sign in with the private library key to manage books and subjects. Only share documents and artwork you have permission to publish.
+Sign in to the separate administration console with the private library key to manage books and subjects. The server checks the admin session for every management request. Choose **Library** to switch back to the public catalog. On shared devices, use **Sign out** before leaving. Only share documents and artwork you have permission to publish.
 
 - **Upload PDF** accepts one PDF up to 20 MiB. BookStore renders its first page as a cover and counts the pages in the browser. You can supply your own JPEG, PNG or WebP cover. PDF.js runs the online reader.
 - **Google Drive** supports larger files and collections. Share each PDF as a viewer with anyone who has the link, allow downloading and test the link in a private window. Paste the file link into the book form. Use **Check PDF** to verify the link and fill in page count and size. Only published file links appear in the library. Folder contents are never automatically published. Google controls availability, traffic limits and download prompts. If Google restricts access, readers can retry or open the original file in Drive.
@@ -30,7 +32,7 @@ Title | Author | Category | Drive file link | Language | Year | Size in MB
 
 Prices are optional and require a link to an HTTPS listing. Specify the format of the listed edition. Reading and downloading stay free. A catalog-only entry contains bibliographic details and a cover. It has no PDF.
 
-The dashboard reports direct storage and counts download clicks with a five-second cooldown per title. Removing an uploaded book deletes the hosted PDF. Removing a Drive entry leaves the original Drive file unchanged.
+The overview reports catalog entries, PDF sources, subject distribution, hosted storage, incoming requests and recent activity. Select **Available PDFs** to filter the book list, or **Download clicks** to see books in order of popularity. In **Books**, filter by source or search by title, author, language or subject. The dashboard counts download clicks with a five-second cooldown per title. Clicks do not confirm completed downloads. Removing an uploaded book deletes the hosted PDF. Removing a Drive entry leaves the original Drive file unchanged.
 
 ## Development
 

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { api } from '../server/worker.ts'
+import worker, { api } from '../server/worker.ts'
 import { localDB } from '../scripts/local-db.mjs'
 import { driveLink, driveUrl } from '../src/model.ts'
 const drive = '1demo_7890123456789012345678'
@@ -352,4 +352,29 @@ test('Drive reader streams only a published file or a signed-in preview, with bo
       headers: { 'content-type': 'application/pdf', 'content-range': 'bytes 0-7/256' },
     })
   assert.equal((await range('bytes=4-11')).status, 502)
+})
+
+test('Pages serves the studio separately, prevents caching and keeps library links public', async () => {
+  const base = 'https://studybookstore.pages.dev'
+  const env = {
+    ASSETS: {
+      fetch: async (req) =>
+        new Response(new URL(req.url).pathname, { headers: { 'Content-Type': 'text/html' } }),
+    },
+  }
+  const get = (path) => worker.fetch(new Request(base + path), env)
+  for (const path of ['/studio', '/studio/index.html']) {
+    assert.equal((await get(path)).headers.get('Location'), base + '/studio/')
+  }
+  const studio = await get('/studio/')
+  assert.equal(await studio.text(), '/studio/')
+  assert.match(studio.headers.get('Cache-Control'), /no-store/)
+  assert.match(studio.headers.get('X-Robots-Tag'), /noindex/)
+  assert.equal(studio.headers.get('Content-Type'), 'text/html')
+  assert.equal((await get('/admin')).headers.get('Location'), base + '/')
+  for (const path of ['/library', '/recent', '/bookmarks']) {
+    assert.equal(await (await get(path)).text(), path)
+    const old = await worker.fetch(new Request('https://bookstore-vikas.pages.dev' + path), env)
+    assert.equal(old.headers.get('Location'), base + path)
+  }
 })

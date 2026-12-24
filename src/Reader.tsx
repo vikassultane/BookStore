@@ -19,16 +19,21 @@ import './reader.css'
 
 export default function Reader({
   book,
+  startPage,
   saved,
   toggle,
   close,
 }: {
   book: Book
+  startPage?: number
   saved: boolean
   toggle: () => void
   close: () => void
 }) {
   const [page, setPage] = useLocal('page:' + readingKey(book), 1)
+  useEffect(() => {
+    if (startPage) setPage(startPage)
+  }, [startPage, setPage])
   const [length, setLength] = useState(0)
   return (
     <Modal label={'Reading ' + book.title} kind="reader" close={close}>

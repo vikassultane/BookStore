@@ -8,6 +8,17 @@ import {
   LibraryBig,
   ListPlus,
   LockKeyhole,
+  ArrowLeft,
+  ArrowRight,
+  LayoutDashboard,
+  BookOpen,
+  FolderTree,
+  Inbox as InboxIcon,
+  History,
+  Search,
+  CalendarDays,
+  Eye,
+  EyeOff,
   LogOut,
   Plus,
   Trash2,
@@ -19,20 +30,54 @@ import { openDrivePdf } from './drivePdf'
 import { compress, encodeCover } from './cover'
 import './admin.css'
 import Inbox from './Inbox'
+import Overview, { ActivityLog, type BookView } from './Overview'
 
-const pages = ['Books', 'Requests', 'Categories', 'Activity'] as const
+const pages = ['Overview', 'Books', 'Requests', 'Categories', 'Activity'] as const
+const icons = {
+  Overview: LayoutDashboard,
+  Books: BookOpen,
+  Requests: InboxIcon,
+  Categories: FolderTree,
+  Activity: History,
+}
 type Page = (typeof pages)[number]
 type FormMode = Book | 'single' | 'bulk'
 type Send = (action: string, data: unknown) => Promise<void>
 const errorMessage = (e: unknown) =>
   e instanceof Error ? e.message : 'Unable to save. Please try again.'
-export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh: () => Promise<void> }) {
+function AdminBrand() {
+  return (
+    <div className="desk-brand">
+      <img alt="" src="/book.svg" />
+      <div>
+        BookStore<span>Administration</span>
+      </div>
+    </div>
+  )
+}
+export default function Admin({
+  catalog,
+  refresh,
+  onExit,
+}: {
+  catalog: Catalog
+  refresh: () => Promise<void>
+  onExit: () => void
+}) {
   const [session, setSession] = useState<Dashboard | null | undefined>()
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState('')
-  const [page, setPage] = useState<Page>('Books')
+  const [source, setSource] = useState('all')
+  const [order, setOrder] = useState('latest')
+  const resetBooks = (view: BookView = 'all') => {
+    setQ('')
+    setSource(view === 'pdf' ? 'pdf' : 'all')
+    setOrder(view === 'downloads' ? 'downloads' : 'latest')
+  }
+  const [page, setPage] = useState<Page>('Overview')
+  const [reveal, setReveal] = useState(false)
   const [form, setForm] = useState<FormMode>()
   const [remove, setRemove] = useState<Book>()
   const [editCat, edit] = useState('')
@@ -61,6 +106,10 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
     const key = new FormData(e.currentTarget).get('key')
     try {
       await request('login', { key })
+      setReveal(false)
+      setPage('Overview')
+      setStatus('')
+      resetBooks()
       await load()
     } catch (e) {
       setError(errorMessage(e))
@@ -83,7 +132,7 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
       }
       await Promise.all([refresh(), load()])
       if (action === 'save') {
-        setQ('')
+        resetBooks()
         setPage('Books')
       }
       setStatus(
@@ -118,225 +167,351 @@ export default function Admin({ catalog, refresh }: { catalog: Catalog; refresh:
     </div>
   ) : null
   if (session === undefined) return <div className="loading">Checking session…</div>
+  const libraryButton = (
+    <button type="button" className="desk-back" aria-label="Library" onClick={onExit}>
+      <ArrowLeft /> Library
+    </button>
+  )
   if (!session)
     return (
-      <form className="admin login" onSubmit={signIn}>
-        <LockKeyhole />
-        <h2>Admin sign in</h2>
-        <p>Manage books, requests and categories with your private admin key.</p>
-        <label className="field">
-          Admin key
-          <input type="password" name="key" required autoComplete="current-password" />
-        </label>
-        {warning}
-        <button disabled={busy} className="primary">
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
-      </form>
+      <div className="admin login">
+        <div className="desk-intro">
+          <AdminBrand />
+          <svg
+            className="desk-art"
+            viewBox="0 0 460 390"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden="true"
+          >
+            <circle cx="230" cy="197" r="164" opacity=".32" />
+            <circle cx="230" cy="197" r="149" strokeDasharray="1 6" />
+            {Array.from({ length: 27 }, (_, n) => (
+              <path
+                key={n}
+                opacity=".54"
+                d={
+                  'M230 192 L' +
+                  (230 + 110 * Math.cos((n * Math.PI) / 26)) +
+                  ' ' +
+                  (188 - 110 * Math.sin((n * Math.PI) / 26))
+                }
+              />
+            ))}
+            <path d="M230 44v36m-18-18h36m-28-10 20 20m-20 0 20-20" strokeWidth="1.6" />
+            {[-1, 1].map((k) => (
+              <g key={k} transform={'translate(230,0) scale(' + k + ',1)'}>
+                <path
+                  d="M0 297 Q54 272 161 304 L161 192 Q80 169 0 231Z"
+                  fill="#103e36"
+                  strokeWidth="2"
+                />
+                {Array.from({ length: 8 }, (_, i) => (
+                  <path
+                    key={i}
+                    d={
+                      'M0 ' +
+                      (288 - i * 4) +
+                      ' Q56 ' +
+                      (247 - i * 11) +
+                      ' ' +
+                      (150 - i * 8) +
+                      ' ' +
+                      (292 - i * 12) +
+                      ' v-113 Q53 ' +
+                      (148 - i * 11) +
+                      ' 0 227Z'
+                    }
+                    fill="#103e36"
+                  />
+                ))}
+                <path d="M0 300 C0 256 0 165 65 82" strokeWidth="2" />
+              </g>
+            ))}
+          </svg>
+        </div>
+        <div className="desk-access">
+          {libraryButton}
+          <form onSubmit={signIn}>
+            <span className="desk-lock">
+              <LockKeyhole />
+            </span>
+            <h1>Admin sign in</h1>
+            <p>Enter your private key to manage the library and review book requests.</p>
+            <label className="field" htmlFor="admin-credential">
+              Admin key
+            </label>
+            <div className="desk-key">
+              <input
+                id="admin-credential"
+                type={reveal ? 'text' : 'password'}
+                name="key"
+                required
+                autoComplete="current-password"
+                placeholder="Enter your key"
+              />
+              <button
+                type="button"
+                className="icon"
+                aria-label={reveal ? 'Hide key' : 'Show key'}
+                onClick={() => setReveal((v) => !v)}
+              >
+                {reveal ? <EyeOff /> : <Eye />}
+              </button>
+            </div>
+            {warning}
+            <button disabled={busy} className="primary">
+              {busy ? 'Signing in…' : 'Sign in'} <ArrowRight />
+            </button>
+          </form>
+        </div>
+      </div>
     )
   const { books, categories } = catalog
-  const drive = books.filter((b) => b.drive)
-  const hosted = books.filter((b) => !b.drive && !b.catalogOnly)
-  const size = hosted.reduce((sum, b) => sum + (b.size || 0), 0)
-  const filtered = books.filter((b) =>
-    (b.title + ' ' + b.author + ' ' + b.category).toLowerCase().includes(q.toLowerCase()),
-  )
+  const navigate = (next: Page, view?: BookView) => {
+    if (next === 'Books' && view) resetBooks(view)
+    setPage(next)
+    setStatus('')
+    setError('')
+    window.scrollTo(0, 0)
+  }
+  const query = q.trim().toLowerCase()
+  const filtered = books.filter((b) => {
+    const origin = b.catalogOnly ? 'catalog' : b.drive ? 'drive' : 'upload'
+    if (source !== 'all' && source !== origin && !(source === 'pdf' && !b.catalogOnly)) return false
+    return [b.title, b.author, b.category, b.language].join(' ').toLowerCase().includes(query)
+  })
+  if (order === 'downloads') filtered.sort((a, b) => b.downloads - a.downloads)
+  if (order === 'title') filtered.sort((a, b) => a.title.localeCompare(b.title))
   const open = (entry: FormMode) => {
     setError('')
     setStatus('')
     setForm(entry)
   }
   return (
-    <div className="admin">
-      <div className="admin-bar">
-        <h2>Library admin</h2>
-        <button className="secondary" disabled={busy} onClick={() => send('logout', {})}>
-          <LogOut />
-          Sign out
-        </button>
-      </div>
-      <div className="stats">
-        <div>
-          <span>Catalog entries</span>
-          <strong>{books.length}</strong>
-          <small>
-            {hosted.length} uploaded · {drive.length} Drive links
-          </small>
+    <div className="admin desk">
+      <aside className="desk-rail">
+        <AdminBrand />
+        <div className="admin-tabs" role="group" aria-label="Library management">
+          {pages.map((p) => {
+            const Icon = icons[p]
+            return (
+              <button aria-pressed={page === p} key={p} onClick={() => navigate(p)}>
+                <Icon />
+                {p}
+                {p === 'Requests' && session.newCount > 0 && (
+                  <span
+                    className="inbox-count"
+                    aria-hidden="true"
+                    title={session.newCount + ' new requests'}
+                  >
+                    {session.newCount > 99 ? '99+' : session.newCount}
+                  </span>
+                )}
+              </button>
+            )
+          })}
         </div>
-        <div>
-          <span>Download clicks</span>
-          <strong>{books.reduce((a, b) => a + b.downloads, 0)}</strong>
-          <small>Across published titles</small>
-        </div>
-        <div>
-          <span>Direct PDF storage</span>
-          <strong>
-            {size >= 1000 ? (size / 1000).toFixed(2) + ' GB' : Number(size.toFixed(2)) + ' MB'}
-          </strong>
-          <small>Google Drive links use separate storage</small>
-        </div>
-      </div>
-      <div className="tabs admin-tabs" role="group" aria-label="Library management">
-        {pages.map((p) => (
+        <div className="desk-rail-actions">
+          {libraryButton}
           <button
-            aria-pressed={page === p}
-            key={p}
-            onClick={() => {
-              setPage(p)
-              setStatus('')
-              setError('')
-            }}
+            disabled={busy}
+            className="desk-signout"
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={() => send('logout', {})}
           >
-            {p}
-            {p === 'Requests' && session.newCount > 0 && (
-              <span
-                className="inbox-count"
-                aria-hidden="true"
-                title={session.newCount + ' new requests'}
-              >
-                {session.newCount > 99 ? '99+' : session.newCount}
-              </span>
-            )}
+            <LogOut />
+            <span>Sign out</span>
           </button>
-        ))}
-      </div>
-      {page === 'Books' && (
-        <div className="admin-bar book-tools">
-          <input
-            type="search"
-            className="box-input"
-            aria-label="Find a book"
-            placeholder="Find a book"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-          <div className="actions">
-            {session.folder && (
-              <a className="secondary" target="_blank" href={session.folder} rel="noreferrer">
-                <FolderOpen />
-                Drive folder
-                <ExternalLink />
-              </a>
-            )}
-            <button className="secondary" onClick={() => open('bulk')}>
-              <ListPlus />
-              Bulk add
-            </button>
+        </div>
+      </aside>
+      <div className="desk-body">
+        <div className="desk-heading">
+          <div>
+            <div className="desk-date">
+              <CalendarDays />
+              {new Date().toLocaleDateString(undefined, {
+                weekday: 'short',
+                month: 'long',
+                day: 'numeric',
+                year: 'numeric',
+              })}
+            </div>
+            <h1>
+              {page === 'Overview' ? 'Library overview' : page === 'Requests' ? 'Book requests' : page}
+            </h1>
+          </div>
+          {(page === 'Books' || page === 'Overview') && (
             <button className="primary" onClick={() => open('single')}>
               <Plus />
               Add book
             </button>
-          </div>
-        </div>
-      )}
-      {status && (
-        <div className="success" role="status">
-          <Check />
-          {status}
-        </div>
-      )}
-      {!form && !remove && warning}
-      {page === 'Books' ? (
-        <div className="entries">
-          {filtered.map((b) => (
-            <div className="entry" key={b.id}>
-              <Cover book={b} />
-              <div className="item-title">
-                <b>{b.title}</b>
-                <small>
-                  {b.author} · {b.category}
-                  {b.featured ? ' · Featured' : ''}
-                </small>
-              </div>
-              <small>
-                {b.drive ? 'Drive' : b.catalogOnly ? 'Catalog only' : 'Uploaded'} · {b.downloads} clicks
-              </small>
-              <button className="icon" aria-label={'Edit ' + b.title} onClick={() => open(b)}>
-                <Edit3 />
-              </button>
-              <button
-                className="icon danger"
-                aria-label={'Remove ' + b.title}
-                onClick={() => {
-                  setError('')
-                  setRemove(b)
-                }}
-              >
-                <Trash2 />
-              </button>
-            </div>
-          ))}
-          {!filtered.length && (
-            <div className="empty">
-              <LibraryBig />
-              No books found.
-            </div>
           )}
         </div>
-      ) : page === 'Requests' ? (
-        <Inbox updateCount={updateCount} expired={expired} />
-      ) : page === 'Categories' ? (
-        <>
-          <form
-            className="cat-form actions"
-            key={editCat}
-            onSubmit={(e) => {
-              e.preventDefault()
-              const v = new FormData(e.currentTarget).get('name')
-              void send('category', editCat ? { name: editCat, next: v } : { name: v })
-              e.currentTarget.reset()
-            }}
-          >
-            <input
-              aria-label="Category name"
-              name="name"
-              placeholder="Category name"
-              className="box-input"
-              required
-              maxLength={45}
-              defaultValue={editCat}
-            />
-            <button className="primary" disabled={busy}>
-              {editCat ? 'Rename' : 'Add category'}
-            </button>
-            {editCat && (
-              <button type="button" className="icon" aria-label="Cancel" onClick={() => edit('')}>
-                <X />
+        {page === 'Books' && (
+          <div className="book-tools">
+            <label className="search">
+              <Search />
+              <input
+                type="search"
+                aria-label="Find a book"
+                placeholder="Search by title, author or subject"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </label>
+            <div className="actions">
+              {session.folder && (
+                <a className="secondary" target="_blank" href={session.folder} rel="noreferrer">
+                  <FolderOpen /> Drive folder <ExternalLink />
+                </a>
+              )}
+              <button className="secondary" onClick={() => open('bulk')}>
+                <ListPlus />
+                Bulk add
               </button>
-            )}
-          </form>
-          {categories.map((name) => {
-            const count = books.filter((b) => b.category === name).length
-            return (
-              <div key={name} className="entry">
-                <div className="item-title">{name}</div>
-                <small>{count} books</small>
-                <button className="icon" aria-label={'Rename ' + name} onClick={() => edit(name)}>
+            </div>
+          </div>
+        )}
+        {status && (
+          <div className="success" role="status">
+            <Check />
+            {status}
+          </div>
+        )}
+        {!form && !remove && warning}
+        {page === 'Overview' ? (
+          <Overview catalog={catalog} session={session} navigate={navigate} />
+        ) : page === 'Books' ? (
+          <div className="entries">
+            <div className="source-filters">
+              <select
+                aria-label="Filter by source"
+                value={source}
+                onChange={(e) => setSource(e.target.value)}
+              >
+                <option value="all">All entries</option>
+                <option value="pdf">Available PDFs</option>
+                <option value="drive">Google Drive</option>
+                <option value="upload">Uploaded PDFs</option>
+                <option value="catalog">Catalog only</option>
+              </select>
+              <select aria-label="Sort catalog" value={order} onChange={(e) => setOrder(e.target.value)}>
+                <option value="latest">Recently added</option>
+                <option value="downloads">Most clicks</option>
+                <option value="title">Title A–Z</option>
+              </select>
+              <small aria-live="polite">
+                {filtered.length} of {books.length} books
+              </small>
+              {(source !== 'all' || order !== 'latest' || q) && (
+                <button type="button" onClick={() => resetBooks()}>
+                  Reset
+                </button>
+              )}
+            </div>
+            {filtered.map((b) => (
+              <div className="entry" key={b.id}>
+                <Cover book={b} />
+                <div className="item-title">
+                  <b>{b.title}</b>
+                  <small>
+                    {b.author} · {b.category}
+                    {b.featured ? ' · Featured' : ''}
+                  </small>
+                </div>
+                <small>
+                  {b.drive ? 'Drive' : b.catalogOnly ? 'Catalog only' : 'Uploaded'} · {b.downloads}{' '}
+                  clicks
+                </small>
+                <button className="icon" aria-label={'Edit ' + b.title} onClick={() => open(b)}>
                   <Edit3 />
                 </button>
                 <button
                   className="icon danger"
-                  disabled={!!count || busy}
-                  aria-label={'Remove ' + name}
+                  aria-label={'Remove ' + b.title}
                   onClick={() => {
-                    if (confirm('Remove the empty category “' + name + '”?'))
-                      void send('category', { name, remove: true })
+                    setError('')
+                    setRemove(b)
                   }}
                 >
                   <Trash2 />
                 </button>
               </div>
-            )
-          })}
-        </>
-      ) : (
-        session.activity.map(({ entry, time }, i) => (
-          <div key={i} className="entry">
-            <span className="item-title">{entry}</span>
-            <small>{new Date(time).toLocaleString()}</small>
+            ))}
+            {!filtered.length && (
+              <div className="empty">
+                <LibraryBig />
+                No books found.
+              </div>
+            )}
           </div>
-        ))
-      )}
+        ) : page === 'Requests' ? (
+          <Inbox updateCount={updateCount} expired={expired} />
+        ) : page === 'Categories' ? (
+          <>
+            <form
+              className="cat-form actions"
+              key={editCat}
+              onSubmit={(e) => {
+                e.preventDefault()
+                const v = new FormData(e.currentTarget).get('name')
+                void send('category', editCat ? { name: editCat, next: v } : { name: v })
+                e.currentTarget.reset()
+              }}
+            >
+              <input
+                aria-label="Category name"
+                name="name"
+                placeholder="Category name"
+                className="box-input"
+                required
+                maxLength={45}
+                defaultValue={editCat}
+              />
+              <button className="primary" disabled={busy}>
+                {editCat ? 'Rename' : 'Add category'}
+              </button>
+              {editCat && (
+                <button type="button" className="icon" aria-label="Cancel" onClick={() => edit('')}>
+                  <X />
+                </button>
+              )}
+            </form>
+            <div className="entries">
+              {categories.map((name) => {
+                const count = books.filter((b) => b.category === name).length
+                return (
+                  <div key={name} className="entry">
+                    <div className="item-title">{name}</div>
+                    <small>{count} books</small>
+                    <button className="icon" aria-label={'Rename ' + name} onClick={() => edit(name)}>
+                      <Edit3 />
+                    </button>
+                    <button
+                      className="icon danger"
+                      disabled={!!count || busy}
+                      aria-label={'Remove ' + name}
+                      onClick={() => {
+                        if (confirm('Remove the empty category “' + name + '”?'))
+                          void send('category', { name, remove: true })
+                      }}
+                    >
+                      <Trash2 />
+                    </button>
+                  </div>
+                )
+              })}
+              {categories.length === 0 && <div className="empty">No categories yet.</div>}
+            </div>
+          </>
+        ) : (
+          <div className="entries">
+            <ActivityLog items={session.activity} />
+          </div>
+        )}
+      </div>
       {form && (
         <Modal label="Book editor" kind="editor" close={close}>
           <Close close={close} />
