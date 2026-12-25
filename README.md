@@ -14,6 +14,14 @@ Each network can make six submissions per ten-minute window. Retrying the same s
 
 ## Reading
 
+Swipe left to turn the page, or right to go back. You can also drag with a mouse, press the arrow keys or use the page buttons. Turn partway and return your finger to cancel. A double-tap zooms in around the text under your finger. Drag to pan, then double-tap again to return to 100% and resume page turns.
+
+- **Browse pages** shows nine thumbnails at a time. Choose a group and tap a preview, enter a page number or drag the progress slider to jump.
+- **Reading settings** lets you choose White, Sepia or Night and Curl, Slide or Instant. Preferences stay in the browser. System reduced motion always skips the animation. On small screens, this panel also includes save, download and Drive shortcuts.
+- **Focus mode** hides the toolbars. Use the small page counter to exit, or press F to toggle it on a keyboard.
+
+The reader keeps up to three full page images at normal zoom. Larger Drive books request the next page on a turn instead of preloading adjacent pages.
+
 **My Library** has Saved, Recent and Bookmarks tabs. **Resume** opens the last unfinished book at the saved page. The Bookmarks tab links directly to marked pages, including books that have not been added to Saved. The reading list and progress stay in the current browser on this device.
 
 Open **Page bookmarks** inside a hosted or Drive PDF to mark the current page and jump back to any marked page later. Book cards show the last page read on this device. BookStore uses the same PDF.js reader for both sources. The site requests Drive PDFs in byte ranges. Books up to 20 MiB load in a few parallel requests. For larger books, PDF.js fetches sections as needed. The file stays in Drive. Reading position, page count and bookmarks are stored in this browser. Replacing the Drive file link starts a separate reading history for that file.
@@ -49,6 +57,7 @@ The first run creates a blank SQLite library and a private development key in th
 npm test
 npm run build
 npm run test:browser
+npm run test:touch
 ```
 
 Browser tests run in an isolated in-memory catalog. Set `CHROMIUM_PATH` if Chromium lives outside `/usr/bin/chromium`.
