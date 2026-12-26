@@ -93,7 +93,7 @@ export function Cover({ book }: { book: Book }) {
   return (
     <span className="cover">
       {url && url !== bad ? (
-        <img src={url} alt="" onError={() => setBad(url)} loading="lazy" />
+        <img src={url} alt="" onError={() => setBad(url)} loading="lazy" referrerPolicy="no-referrer" />
       ) : (
         <span className="title-cover">
           <small>BOOKSTORE</small>

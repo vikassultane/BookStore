@@ -62,11 +62,33 @@ export function driveUrl(
   return url.href
 }
 export const pdfUrl = (b: Book) => (b.drive ? driveUrl(b, 'download') : '/api/pdf/' + b.id)
-export const coverUrl = (b: Book) =>
-  b.coverVersion ? '/api/cover/' + b.id + '?v=' + b.coverVersion : null
+export function coverUrl(b: Book) {
+  if (b.coverVersion) return '/api/cover/' + b.id + '?v=' + b.coverVersion
+  if (!b.drive || b.catalogOnly || !/^[\w-]{10,150}$/.test(b.drive)) return null
+  // Drive generates the first-page preview. No separate cover upload is needed.
+  const preview = new URL('https://lh3.googleusercontent.com/d/' + b.drive + '=w480')
+  if (b.resource) preview.searchParams.set('resourcekey', b.resource)
+  return preview.href
+}
 
 // A replaced Drive link may point to a different edition with different pagination.
 export const readingKey = (book: Book) => (book.drive ? book.id + '@' + book.drive : book.id)
+// Carry local progress over once if a hosted PDF moves to Drive under the same ID.
+// Never transfer progress between two different Drive editions.
+export function migrateHostedProgress(books: Book[], storage: Storage) {
+  for (const book of books) {
+    if (!book.drive || book.catalogOnly) continue
+    for (const field of ['page', 'marks']) {
+      const prefix = 'bookstore:' + field + ':'
+      const old = prefix + book.id
+      const value = storage.getItem(old)
+      if (value === null) continue
+      const next = prefix + readingKey(book)
+      if (storage.getItem(next) === null) storage.setItem(next, value)
+      storage.removeItem(old)
+    }
+  }
+}
 export function pageTotal(book: Book) {
   if (book.drive) {
     try {

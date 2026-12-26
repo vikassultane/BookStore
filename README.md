@@ -32,7 +32,7 @@ Sign in to the separate administration console with the private library key to m
 
 - **Upload PDF** accepts one PDF up to 20 MiB. BookStore renders its first page as a cover and counts the pages in the browser. You can supply your own JPEG, PNG or WebP cover. PDF.js runs the online reader.
 - **Google Drive** supports larger files and collections. Share each PDF as a viewer with anyone who has the link, allow downloading and test the link in a private window. Paste the file link into the book form. Use **Check PDF** to verify the link and fill in page count and size. Only published file links appear in the library. Folder contents are never automatically published. Google controls availability, traffic limits and download prompts. If Google restricts access, readers can retry or open the original file in Drive.
-- **Bulk add** accepts 1–20 Drive links at a time. Paste one row per book using tabs or vertical bars. The final three fields are optional. You can edit covers afterwards.
+- **Bulk add** accepts 1–20 Drive links at a time. Paste one row per book using tabs or vertical bars. The final three fields are optional. Without a custom cover, the browser loads the PDF’s first-page thumbnail directly from Google Drive. Only the catalog record and Drive reference are saved for these imports.
 
 ```text
 Title | Author | Category | Drive file link | Language | Year | Size in MB

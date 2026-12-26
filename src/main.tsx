@@ -35,7 +35,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { ReadingShelf, MarkLinks, savedPages, currentPage } from './shelf'
-import { type Book, type Catalog, pageTotal } from './model'
+import { type Book, type Catalog, pageTotal, migrateHostedProgress } from './model'
 import { Cover, Close, DownloadBook, Modal, Save, request, useLocal } from './common'
 import './style.css'
 import BookRequest from './BookRequest'
@@ -106,7 +106,13 @@ function App() {
   const refresh = useCallback(async () => {
     setError('')
     try {
-      setCatalog(await request<Catalog>('catalog'))
+      const data = await request<Catalog>('catalog')
+      try {
+        migrateHostedProgress(data.books, localStorage)
+      } catch {
+        // Storage may be disabled or full. The catalog remains readable.
+      }
+      setCatalog(data)
     } catch {
       setError('We couldn’t load the library. Check your connection and try again.')
     }

@@ -745,7 +745,7 @@ function Editor({
           </label>
           <p>
             Paste one book per line with tabs or vertical bars. After the Drive link, you can add
-            language, year and size in MB. Edit a book later to add its cover.
+            language, year and size in MB. Drive supplies the first page as the cover.
           </p>
         </>
       ) : (

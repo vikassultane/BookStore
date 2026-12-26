@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import worker, { api } from '../server/worker.ts'
 import { localDB } from '../scripts/local-db.mjs'
-import { driveLink, driveUrl } from '../src/model.ts'
+import { driveLink, driveUrl, coverUrl, migrateHostedProgress } from '../src/model.ts'
 const drive = '1demo_7890123456789012345678'
 const link = 'https://drive.google.com/file/d/' + drive + '/view?usp=sharing&resourcekey=0-key'
 const sampleCover =
@@ -377,4 +377,31 @@ test('Pages serves the studio separately, prevents caching and keeps library lin
     const old = await worker.fetch(new Request('https://bookstore-vikas.pages.dev' + path), env)
     assert.equal(old.headers.get('Location'), base + path)
   }
+})
+
+test('Drive uses first-page thumbnails unless a custom cover is set', () => {
+  const book = { id: 'book', drive }
+  assert.equal(coverUrl(book), 'https://lh3.googleusercontent.com/d/' + drive + '=w480')
+  assert.equal(coverUrl({ ...book, coverVersion: 'x' }), '/api/cover/book?v=x')
+  assert.equal(coverUrl({ ...book, catalogOnly: 1 }), null)
+  assert.equal(coverUrl({ ...book, drive: '../bad' }), null)
+  assert.equal(coverUrl({ ...book, drive: null }), null)
+})
+
+test('a hosting move carries progress forward once and preserves newer Drive marks', () => {
+  const values = new Map([
+    ['bookstore:page:book', '28'],
+    ['bookstore:marks:book', '[12]'],
+    ['bookstore:marks:book@' + drive, '[27]'],
+  ])
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  }
+  migrateHostedProgress([{ id: 'book', drive }], storage)
+  migrateHostedProgress([{ id: 'book', drive: 'different' }], storage)
+  assert.equal(values.get('bookstore:page:book@' + drive), '28')
+  assert.equal(values.get('bookstore:marks:book@' + drive), '[27]')
+  assert.equal(values.size, 2)
 })
